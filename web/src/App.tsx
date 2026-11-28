@@ -52,6 +52,8 @@ const StaffPage = page(() => import('./pages/admin/StaffPage'), 'StaffPage');
 const UpdatesPage = page(() => import('./pages/admin/UpdatesPage'), 'UpdatesPage');
 const ChangePasswordPage = page(() => import('./pages/auth/ChangePasswordPage'), 'ChangePasswordPage');
 const InvitationPage = page(() => import('./pages/auth/InvitationPage'), 'InvitationPage');
+const PublicTournamentPage = page(() => import('./features/public/PublicPages'), 'PublicTournamentPage');
+const PublicMatchPage = page(() => import('./features/public/PublicPages'), 'PublicMatchPage');
 const BookPage = page(() => import('./pages/BookPage'), 'BookPage');
 const CoachAbsencesPage = page(() => import('./pages/coach/CoachAbsencesPage'), 'CoachAbsencesPage');
 const EvaluationsPage = page(() => import('./pages/coach/EvaluationsPage'), 'EvaluationsPage');
@@ -59,6 +61,8 @@ const TechOverviewPage = page(() => import('./pages/admin/TechOverviewPage'), 'T
 const ExercisesCoachPage = page(() => import('./features/exercises/ExercisesCoachPage'), 'ExercisesCoachPage');
 const ExercisesPage = page(() => import('./features/exercises/ExercisesPage'), 'ExercisesPage');
 const MatchesPage = page(() => import('./features/matches/MatchesPage'), 'MatchesPage');
+const PlayerHistoryPage = page(() => import('./features/matches/PlayerHistoryPage'), 'PlayerHistoryPage');
+const ExternalPlayersPage = page(() => import('./features/matches/ExternalPlayersPage'), 'ExternalPlayersPage');
 const MatchPage = page(() => import('./features/matches/MatchPage'), 'MatchPage');
 const PaymentAccessPage = page(() => import('./pages/admin/PaymentAccessPage'), 'PaymentAccessPage');
 const CoachAttendancePage = page(() => import('./pages/coach/CoachAttendancePage'), 'CoachAttendancePage');
@@ -172,6 +176,9 @@ export function App() {
       <Route path="/connexion" element={<LoginPage />} />
       <Route path="/mot-de-passe" element={<ChangePasswordPage />} />
       <Route path="/bienvenue/:token" element={<InvitationPage />} />
+      {/* Pages publiques sans compte : lien public d'un tournoi, lien de suivi d'un match */}
+      <Route path="/p/:slug" element={<PublicTournamentPage />} />
+      <Route path="/direct/:token" element={<PublicMatchPage />} />
       {/* Impression des reçus : onglet séparé, sans menu */}
       <Route path="/impression/recu/:id" element={admin(['payments.collect'], <ReceiptPrintPage />)} />
       <Route path="/impression/tournoi/:id" element={<Protected><TournamentPrintPage /></Protected>} />
@@ -190,7 +197,9 @@ export function App() {
         <Route path="parametres/autorisations" element={admin(['permissions.manage'], <PermissionsGate><PermissionsPage /></PermissionsGate>)} />
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path="matchs" element={<MatchesPage />} />
+        <Route path="matchs/historique" element={<PlayerHistoryPage />} />
         <Route path="matchs/:id" element={<MatchPage />} />
+        <Route path="admin/joueurs-exterieurs" element={admin(['matches.manage', 'tournaments.manage'], <ExternalPlayersPage />)} />
 
         {/* Joueur / parent */}
         <Route index element={<Protected roles={PLAYER}><HomePage /></Protected>} />

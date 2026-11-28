@@ -21,6 +21,8 @@ export type MatchSummary = {
   /** Tournoi : résultat réservé aux concernés (private) ou affiché à la fin du match (after). */
   hidden?: 'private' | 'after' | null;
   referee?: { userId: string | null; name: string | null } | null;
+  /** Qui voit le résultat : tout le club, les concernés, ou réglage du tournoi. */
+  visibility?: 'CLUB' | 'CONCERNED' | 'TOURNAMENT';
 };
 
 type Ratio = [number, number];
@@ -56,6 +58,8 @@ export type AnnotatedPoint = {
 export type MatchDetail = MatchSummary & {
   scorer: string;
   canScore: boolean;
+  /** Lien de suivi sans compte (montré à ceux qui saisissent). */
+  shareToken?: string | null;
   state: {
     sets: { games: [number, number]; tiebreak: [number, number] | null }[];
     setsWon: [number, number];

@@ -9,6 +9,7 @@ import { Note } from '../../components/ui/Note';
 import { IconChevron, IconMore } from '../../components/ui/Icons';
 import { Pill, Pills } from '../../components/ui/Pill';
 import { Segmented } from '../../components/ui/Segmented';
+import { useToast } from '../../components/ui/Toast';
 import { api } from '../../lib/api';
 import { fD } from '../../lib/format';
 import { useAction } from '../../lib/useAction';
@@ -614,6 +615,7 @@ export function MatchPage() {
                   </Card>
                 ))}
               {tab === 'score' && m.status === 'FINISHED' && m.canScore && <UndoFinished m={m} />}
+              {tab === 'score' && m.canScore && <Sharing m={m} />}
               {tab === 'stats' && <StatsBlock m={m} />}
               {tab === 'pbp' && <PointByPoint m={m} />}
             </div>
@@ -622,6 +624,57 @@ export function MatchPage() {
         )}
       </QueryState>
     </>
+  );
+}
+
+/** Qui peut voir le match (hors tournoi) et lien de suivi sans compte pour une famille hors club. */
+function Sharing({ m }: { m: MatchDetail }) {
+  const toast = useToast();
+  const inv = [['match', m.id], ['matches']];
+  const vis = useAction((v: 'CLUB' | 'CONCERNED') => api.post(`/matches/${m.id}/visibility`, { visibility: v }), { invalidate: inv, success: 'Visibilité enregistrée.' });
+  const create = useAction(() => api.post<{ token: string }>(`/matches/${m.id}/share`), { invalidate: inv, success: 'Lien de suivi créé.' });
+  const cut = useAction(() => api.delete(`/matches/${m.id}/share`), { invalidate: inv, success: 'Lien coupé : il ne marche plus.' });
+  const url = m.shareToken ? `${window.location.origin}/direct/${m.shareToken}` : '';
+  const text = `Suivez le match ${m.playerA.name} – ${m.playerB.name} en direct : ${url}`;
+  return (
+    <Card className="mt-4 gap-3">
+      <h3>Partage</h3>
+      {m.visibility !== 'TOURNAMENT' && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs text-mut">Résultat et score visibles par</span>
+          <Segmented
+            label="Visibilité"
+            value={m.visibility === 'CONCERNED' ? 'CONCERNED' : 'CLUB'}
+            onChange={(v) => vis.mutate(v)}
+            options={[
+              { value: 'CLUB', label: 'Tout le club' },
+              { value: 'CONCERNED', label: 'Les concernés' },
+            ]}
+          />
+        </div>
+      )}
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs text-mut">Lien de suivi pour une famille hors club (lecture seule, expire 48 h après la fin)</span>
+        {m.shareToken ? (
+          <>
+            <span className="break-all text-[14px] font-medium">{url}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button onClick={() => navigator.clipboard?.writeText(url).then(() => toast('Lien copié.'), () => toast(url))}>Copier</Button>
+              <a className="inline-flex items-center rounded-full bg-btn px-4 py-2 text-sm font-medium" href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer">
+                WhatsApp
+              </a>
+              <button type="button" className="ms-auto text-sm font-medium text-[#d33] hover:underline" onClick={() => cut.mutate()} disabled={cut.isPending}>
+                Couper le lien
+              </button>
+            </div>
+          </>
+        ) : (
+          <Button className="self-start" onClick={() => create.mutate()} disabled={create.isPending}>
+            Créer un lien de suivi
+          </Button>
+        )}
+      </div>
+    </Card>
   );
 }
 

@@ -7,9 +7,12 @@ import { AccessService } from '../access/access.service';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser, can, CurrentUser, Roles } from '../auth/auth-user';
 import { dayFromIso, isoDay } from '../common/dates';
+import { fullName } from '../common/rules';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReservationsService } from '../reservations/reservations.service';
 import { TBD, TournamentsService } from '../tournaments/tournaments.service';
+import { randomBytes } from 'node:crypto';
+import { ExternalPlayersService } from './external-players';
 import { AnnotatedPoint, computeMatch, matchStats, MatchFormat, PointInput, scoreLine, Side } from './score-engine';
 
 const KINDS = ['INTERNAL', 'FRIENDLY', 'TOURNAMENT'] as const;
@@ -33,9 +36,18 @@ class CreateMatchDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(60) @Max(240) duration?: number;
 
   @IsOptional() @IsUUID() playerAId?: string;
-  @ValidateIf((o: CreateMatchDto) => !o.playerAId) @IsString() @IsNotEmpty({ message: 'Joueur A obligatoire.' }) @MaxLength(80) playerAName?: string;
+  @ValidateIf((o: CreateMatchDto) => !o.playerAId && !o.playerAExternalId) @IsString() @IsNotEmpty({ message: 'Joueur A obligatoire.' }) @MaxLength(80) playerAName?: string;
   @IsOptional() @IsUUID() playerBId?: string;
-  @ValidateIf((o: CreateMatchDto) => !o.playerBId) @IsString() @IsNotEmpty({ message: 'Joueur B obligatoire.' }) @MaxLength(80) playerBName?: string;
+  @ValidateIf((o: CreateMatchDto) => !o.playerBId && !o.playerBExternalId) @IsString() @IsNotEmpty({ message: 'Joueur B obligatoire.' }) @MaxLength(80) playerBName?: string;
+
+  /** Joueur extérieur déjà connu (liste « Joueurs extérieurs ») ; sinon le nom saisi crée la fiche. */
+  @IsOptional() @IsUUID() playerAExternalId?: string;
+  @IsOptional() @IsUUID() playerBExternalId?: string;
+
+  /** Qui voit le résultat : tout le club, ou les concernés (défaut pour un match créé par une famille). */
+  @IsOptional() @IsIn(['CLUB', 'CONCERNED']) visibility?: 'CLUB' | 'CONCERNED';
+  /** Lien de suivi sans compte pour une famille hors club. */
+  @IsOptional() @IsBoolean() share?: boolean;
 
   @Type(() => Number) @IsIn([2, 3]) setsToWin: number;
   @Type(() => Number) @IsIn([4, 6]) games: number;
@@ -67,6 +79,10 @@ class ReasonDto {
 class ListQuery {
   @IsOptional() @IsEnum(MatchStatus) status?: MatchStatus;
   @IsOptional() @IsUUID() playerId?: string;
+}
+
+class VisibilityDto {
+  @IsIn(['CLUB', 'CONCERNED']) visibility: 'CLUB' | 'CONCERNED';
 }
 
 class PlayerQuery {
@@ -124,6 +140,9 @@ function timing(m: MatchRow, points: AnnotatedPoint[]) {
   };
 }
 
+/** Jeton d'un lien sans compte : 16 octets aléatoires, impossible à deviner. */
+export const shareToken = () => randomBytes(16).toString('base64url');
+
 /** Une partie se rejoue après 30 minutes : au-delà, seule la direction corrige un match terminé. */
 const UNDO_AFTER_END_MIN = 30;
 
@@ -143,6 +162,7 @@ export class MatchesController {
     private readonly audit: AuditService,
     private readonly tournaments: TournamentsService,
     private readonly reservations: ReservationsService,
+    private readonly externals: ExternalPlayersService,
   ) {}
 
   /**
@@ -171,18 +191,28 @@ export class MatchesController {
   }
 
   /**
-   * Matchs de tournoi : résultats publics ou réservés aux concernés, direct ou résultat à la fin (réglages du tournoi).
-   * Les autres matchs restent visibles de tous.
+   * Qui voit quoi. Matchs de tournoi : réglages du tournoi (résultats publics ou réservés, direct ou à la fin).
+   * Autres matchs : « Tout le club » ou « Les concernés » (joueurs, familles, entraîneurs des joueurs, arbitre,
+   * créateur, direction) ; un match réservé n'apparaît pas pour les autres.
    */
   private async seer(user: AuthUser) {
     const own = user.role === Role.PARENT || user.role === Role.PLAYER ? await this.access.ownPlayerIds(user) : [];
     const manage = user.role === Role.ADMIN && (can(user, 'matches.manage') || can(user, 'tournaments.manage'));
     const cache = new Map<string, { resultsPublic: boolean; liveScoring: boolean } | null>();
-    return async (m: { tournamentId: string | null; playerAId: string | null; playerBId: string | null; refereeUserId: string | null }) => {
-      if (!m.tournamentId) return { result: true, live: true };
+    return async (m: { tournamentId: string | null; playerAId: string | null; playerBId: string | null; refereeUserId: string | null; visibility?: string; createdById?: string }) => {
+      if (!m.tournamentId) {
+        if (m.visibility !== 'CONCERNED') return { result: true, live: true, visible: true };
+        const concerned =
+          manage ||
+          m.createdById === user.id ||
+          m.refereeUserId === user.id ||
+          Boolean((m.playerAId && own.includes(m.playerAId)) || (m.playerBId && own.includes(m.playerBId))) ||
+          (user.role === Role.COACH && (await this.coachesOne(user, [m.playerAId, m.playerBId])));
+        return { result: concerned, live: concerned, visible: concerned };
+      }
       if (!cache.has(m.tournamentId)) cache.set(m.tournamentId, await this.prisma.tournament.findUnique({ where: { id: m.tournamentId }, select: { resultsPublic: true, liveScoring: true } }));
       const t = cache.get(m.tournamentId);
-      return t ? this.tournaments.visibility(t, m, { manage, user, own }) : { result: true, live: true };
+      return { ...(t ? this.tournaments.visibility(t, m, { manage, user, own }) : { result: true, live: true }), visible: true };
     };
   }
 
@@ -216,6 +246,7 @@ export class MatchesController {
       hidden: !v.result ? 'private' : !liveOk ? 'after' : null,
       referee: m.refereeUserId || m.refereeName ? { userId: m.refereeUserId, name: m.refereeName } : null,
       endReason: m.endReason,
+      visibility: m.tournamentId ? 'TOURNAMENT' : m.visibility,
     };
   }
 
@@ -255,7 +286,10 @@ export class MatchesController {
     });
     const see = await this.seer(user);
     const out = [];
-    for (const m of rows) out.push(this.summary(m, await see(m)));
+    for (const m of rows) {
+      const v = await see(m);
+      if (v.visible) out.push(this.summary(m, v));
+    }
     return out;
   }
 
@@ -274,12 +308,15 @@ export class MatchesController {
     }
     const setsPlayed = state ? [...new Set(state.points.map((p) => p.set))] : [];
     // Arbitre ou marqueur : tout voir ; sinon réglages du tournoi (résultat réservé, pas de direct).
-    const v = canScore ? { result: true, live: true } : await (await this.seer(user))(m);
+    const v = canScore ? { result: true, live: true, visible: true } : await (await this.seer(user))(m);
+    if (!v.visible) throw new ForbiddenException('Match réservé aux joueurs concernés, à leurs familles et à leurs entraîneurs.');
     const open = v.result && (m.status !== MatchStatus.LIVE || v.live);
     return {
       ...this.summary(m, v),
       scorer: `${m.createdBy.firstName} ${m.createdBy.lastName}`.trim(),
       canScore,
+      // Lien de suivi (famille hors club) : montré à ceux qui saisissent.
+      shareToken: canScore ? m.shareToken : null,
       state: open && state && {
         sets: state.sets,
         setsWon: state.setsWon,
@@ -307,6 +344,11 @@ export class MatchesController {
       return p ? `${p.firstName} ${p.lastName}`.trim() : (fallback ?? '').trim();
     };
     if (dto.superTB && !dto.tiebreak) dto.tiebreak = true;
+    // Adversaires hors club : fiche « Joueurs extérieurs » retrouvée ou créée (pas de doublon).
+    const extA = dto.playerAId ? null : await this.externals.resolve(user.id, { id: dto.playerAExternalId, text: dto.playerAName });
+    const extB = dto.playerBId ? null : await this.externals.resolve(user.id, { id: dto.playerBExternalId, text: dto.playerBName });
+    if (extA && extB && extA.id === extB.id) throw new BadRequestException('Deux joueurs différents.');
+    const family = user.role === Role.PARENT || user.role === Role.PLAYER;
     // Terrain réservé (direction, entraîneur) : créneau bloqué, visible dans le planning.
     let booking: Awaited<ReturnType<ReservationsService['blockForMatch']>> | null = null;
     if (dto.courtId) {
@@ -322,9 +364,13 @@ export class MatchesController {
         scheduledAt: booking?.start ?? null,
         reservationId: booking?.id ?? null,
         playerAId: dto.playerAId ?? null,
-        playerAName: nameOf(dto.playerAId, dto.playerAName),
+        playerAName: extA?.label ?? nameOf(dto.playerAId, dto.playerAName),
         playerBId: dto.playerBId ?? null,
-        playerBName: nameOf(dto.playerBId, dto.playerBName),
+        playerBName: extB?.label ?? nameOf(dto.playerBId, dto.playerBName),
+        externalAId: extA?.id ?? null,
+        externalBId: extB?.id ?? null,
+        visibility: dto.visibility ?? (family ? 'CONCERNED' : 'CLUB'),
+        shareToken: dto.share ? shareToken() : null,
         setsToWin: dto.setsToWin,
         games: dto.games,
         tiebreak: dto.tiebreak,
@@ -434,6 +480,103 @@ export class MatchesController {
     }
     await this.audit.log(user.id, { action: m.status === MatchStatus.SCHEDULED ? 'Match annulé' : 'Match abandonné', entity: 'Match', entityId: id, target: `${m.playerAName} – ${m.playerBName}`, reason: dto.reason });
     return { ok: true };
+  }
+
+  /** Qui voit le résultat (hors tournoi) : créateur, arbitre, entraîneur des joueurs, direction. */
+  @Post(':id/visibility')
+  @Roles(Role.ADMIN, Role.COACH, Role.PARENT, Role.PLAYER)
+  async setVisibility(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VisibilityDto) {
+    const m = await this.load(id);
+    await this.assertScorer(user, m);
+    if (m.tournamentId) throw new BadRequestException('Match de tournoi : la visibilité se règle sur le tournoi.');
+    await this.prisma.match.update({ where: { id }, data: { visibility: dto.visibility } });
+    await this.audit.log(user.id, { action: 'Visibilité du match', entity: 'Match', entityId: id, target: `${m.playerAName} – ${m.playerBName}`, before: m.visibility, after: dto.visibility });
+    return { ok: true };
+  }
+
+  /**
+   * Lien de suivi sans compte (famille d'un joueur hors club) : ce match seulement, lecture seule, valable jusqu'à 48 h
+   * après la fin. Un nouveau lien remplace l'ancien ; « DELETE » le coupe.
+   */
+  @Post(':id/share')
+  @Roles(Role.ADMIN, Role.COACH, Role.PARENT, Role.PLAYER)
+  async share(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    const m = await this.load(id);
+    await this.assertScorer(user, m);
+    const token = shareToken();
+    await this.prisma.match.update({ where: { id }, data: { shareToken: token } });
+    await this.audit.log(user.id, { action: 'Lien de suivi du match créé', entity: 'Match', entityId: id, target: `${m.playerAName} – ${m.playerBName}` });
+    return { token };
+  }
+
+  @Delete(':id/share')
+  @Roles(Role.ADMIN, Role.COACH, Role.PARENT, Role.PLAYER)
+  async unshare(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    const m = await this.load(id);
+    await this.assertScorer(user, m);
+    await this.prisma.match.update({ where: { id }, data: { shareToken: null } });
+    await this.audit.log(user.id, { action: 'Lien de suivi du match coupé', entity: 'Match', entityId: id, target: `${m.playerAName} – ${m.playerBName}` });
+    return { ok: true };
+  }
+
+  /**
+   * Historique complet d'un joueur (toutes saisons) : bilan, titres, face à face, derniers matchs avec leur visibilité.
+   * Toujours complet pour le joueur, sa famille, ses entraîneurs et la direction.
+   */
+  @Get('player/history')
+  @Roles(Role.ADMIN, Role.COACH, Role.PARENT, Role.PLAYER)
+  async history(@CurrentUser() user: AuthUser, @Query() q: PlayerQuery) {
+    let playerId: string;
+    if (user.role === Role.PARENT || user.role === Role.PLAYER) playerId = await this.access.resolvePlayer(user, q.playerId);
+    else {
+      if (!q.playerId) throw new BadRequestException('Précisez le joueur.');
+      playerId = q.playerId;
+      if (user.role === Role.COACH && !(await this.coachesOne(user, [playerId]))) throw new ForbiddenException('Joueur hors de vos groupes.');
+      if (user.role === Role.ADMIN && !can(user, 'matches.manage') && !can(user, 'tournaments.manage') && !can(user, 'players.manage')) throw new ForbiddenException('Autorisation manquante.');
+    }
+    const p = await this.prisma.player.findUnique({ where: { id: playerId }, select: { firstName: true, lastName: true } });
+    if (!p) throw new NotFoundException('Joueur introuvable.');
+    const rows = await this.prisma.match.findMany({
+      where: { status: { in: [MatchStatus.FINISHED, MatchStatus.ABANDONED] }, OR: [{ playerAId: playerId }, { playerBId: playerId }] },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+      select: { id: true, date: true, kind: true, title: true, score: true, winner: true, status: true, endReason: true, visibility: true, tournamentId: true, playerAId: true, playerBId: true, playerAName: true, playerBName: true, externalAId: true, externalBId: true, tournament: { select: { resultsPublic: true, publicSlug: true } } },
+    });
+    const h2h = new Map<string, { name: string; club: boolean; wins: number; losses: number }>();
+    let wins = 0;
+    let losses = 0;
+    const list = rows.map((m) => {
+      const side: Side = m.playerAId === playerId ? 0 : 1;
+      const oppName = side === 0 ? m.playerBName : m.playerAName;
+      const oppKey = (side === 0 ? (m.playerBId ?? m.externalBId) : (m.playerAId ?? m.externalAId)) ?? oppName;
+      const won = m.status === MatchStatus.FINISHED ? m.winner === side : null;
+      if (won !== null) {
+        won ? wins++ : losses++;
+        const x = h2h.get(oppKey) ?? { name: oppName, club: Boolean(side === 0 ? m.playerBId : m.playerAId), wins: 0, losses: 0 };
+        won ? x.wins++ : x.losses++;
+        h2h.set(oppKey, x);
+      }
+      return {
+        id: m.id,
+        date: isoDay(m.date),
+        opponent: oppName,
+        won,
+        score: m.score,
+        abandoned: m.status === MatchStatus.ABANDONED,
+        title: m.title ?? MATCH_KIND_LABEL[m.kind as keyof typeof MATCH_KIND_LABEL] ?? m.kind,
+        // Qui peut voir ce match : public (lien du tournoi), club, ou concernés.
+        visibility: m.tournament ? (m.tournament.publicSlug ? 'PUBLIC' : m.tournament.resultsPublic ? 'CLUB' : 'CONCERNED') : m.visibility,
+      };
+    });
+    const titles = await this.prisma.tournament.count({ where: { status: 'FINISHED', winnerName: fullName(p).trim(), entries: { some: { playerId } } } });
+    return {
+      player: fullName(p).trim(),
+      played: wins + losses,
+      wins,
+      losses,
+      titles,
+      headToHead: [...h2h.values()].sort((a, b) => b.wins + b.losses - (a.wins + a.losses)).slice(0, 8),
+      matches: list.slice(0, 40),
+    };
   }
 
   /** Bilan des matchs d'un joueur (saison) : victoires, défaites, statistiques cumulées. Famille, entraîneur, direction. */

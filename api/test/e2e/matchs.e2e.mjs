@@ -23,7 +23,7 @@ describe('Matchs : saisie point par point', () => {
   });
 
   test('un parent (spectateur) crée un match amical avec un adversaire hors club', async () => {
-    const r = await parent('POST', '/matches', { kind: 'FRIENDLY', date: inDays(0), playerAId: yassine.id, playerBName: `Adversaire ${uid()}`, ...FORMAT });
+    const r = await parent('POST', '/matches', { kind: 'FRIENDLY', date: inDays(0), playerAId: yassine.id, playerBName: `Adversaire ${uid()}`, visibility: 'CLUB', ...FORMAT });
     matchId = ok(r, 'création du match').id;
     assert.ok(matchId);
   });

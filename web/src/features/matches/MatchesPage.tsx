@@ -16,6 +16,7 @@ import { api } from '../../lib/api';
 import { fD, todayIso } from '../../lib/format';
 import type { Grid, SlotState } from '../../lib/types';
 import { useAction } from '../../lib/useAction';
+import { ExternalPicker, type ExternalValue } from './ExternalPicker';
 import type { MatchSummary } from './types';
 
 /** Tout acteur peut créer un match pour en suivre le score (spectateur compris) ; il en saisit ensuite les points. */
@@ -247,7 +248,7 @@ function courtState(grid: Grid | undefined, courtId: string, time: string, minut
 function CreateMatchModal({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const players = useQuery({ queryKey: ['match-players'], queryFn: () => api.get<{ id: string; name: string }[]>('/matches/players') });
-  const [step, setStep] = useState<1 | 2>(1);
+  const [step, setStep] = useState<1 | 2 | 3>(1);
   const [kind, setKind] = useState<'INTERNAL' | 'FRIENDLY' | 'TOURNAMENT'>('INTERNAL');
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(todayIso());
@@ -265,9 +266,12 @@ function CreateMatchModal({ onClose }: { onClose: () => void }) {
   });
   const courts = (grid.data?.courts ?? []).filter((c) => c.active);
   const [a, setA] = useState('');
-  const [aName, setAName] = useState('');
+  const [aExt, setAExt] = useState<ExternalValue>({ text: '' });
   const [b, setB] = useState('');
-  const [bName, setBName] = useState('');
+  const [bExt, setBExt] = useState<ExternalValue>({ text: '' });
+  const family = me.role === 'PARENT' || me.role === 'PLAYER';
+  const [visibility, setVisibility] = useState<'CLUB' | 'CONCERNED'>(family ? 'CONCERNED' : 'CLUB');
+  const [share, setShare] = useState(false);
   const [format, setFormat] = useState('2x6');
   const [superTB, setSuperTB] = useState(false);
   const [noAd, setNoAd] = useState(false);
@@ -278,7 +282,7 @@ function CreateMatchModal({ onClose }: { onClose: () => void }) {
   // Chaque joueur : du club (liste) ou saisi à la main (« EXT », hors club)
   const aSel = a || list[0]?.id || 'EXT';
   const bSel = b || list.find((p) => p.id !== aSel)?.id || 'EXT';
-  const side = (sel: string, name: string) => (sel === 'EXT' ? { name: name.trim() } : { id: sel });
+  const side = (sel: string, ext: ExternalValue) => (sel === 'EXT' ? { name: ext.text.trim(), ext: ext.id } : { id: sel });
   const chosen = courtId ? courtState(grid.data, courtId, time, duration) : null;
   const create = useAction(
     () =>
@@ -288,10 +292,14 @@ function CreateMatchModal({ onClose }: { onClose: () => void }) {
         date,
         court: courtId ? undefined : court.trim() || undefined,
         ...(courtId ? { courtId, time, duration } : {}),
-        playerAId: side(aSel, aName).id,
-        playerAName: side(aSel, aName).name,
-        playerBId: side(bSel, bName).id,
-        playerBName: side(bSel, bName).name,
+        playerAId: side(aSel, aExt).id,
+        playerAName: side(aSel, aExt).name,
+        playerAExternalId: side(aSel, aExt).ext,
+        playerBId: side(bSel, bExt).id,
+        playerBName: side(bSel, bExt).name,
+        playerBExternalId: side(bSel, bExt).ext,
+        visibility,
+        share,
         setsToWin,
         games,
         tiebreak: tiebreak || superTB,
@@ -300,10 +308,11 @@ function CreateMatchModal({ onClose }: { onClose: () => void }) {
       }),
     { invalidate: [['matches'], ['reservations']], success: 'Match créé.', onSuccess: (r) => navigate(`/matchs/${r.id}`) },
   );
-  const ready = (aSel !== 'EXT' || aName.trim()) && (bSel !== 'EXT' || bName.trim()) && (aSel === 'EXT' || aSel !== bSel);
+  const ready = (aSel !== 'EXT' || aExt.text.trim()) && (bSel !== 'EXT' || bExt.text.trim()) && (aSel === 'EXT' || aSel !== bSel);
   const steps = (
     <div className="mb-1 text-[13px] text-mut">
-      <span className={step === 1 ? 'font-semibold text-pri' : ''}>1. Joueurs</span> › <span className={step === 2 ? 'font-semibold text-pri' : ''}>2. Format et terrain</span>
+      <span className={step === 1 ? 'font-semibold text-pri' : ''}>1. Joueurs</span> › <span className={step === 2 ? 'font-semibold text-pri' : ''}>2. Format et terrain</span> ›{' '}
+      <span className={step === 3 ? 'font-semibold text-pri' : ''}>3. Qui peut voir</span>
     </div>
   );
 
@@ -320,9 +329,16 @@ function CreateMatchModal({ onClose }: { onClose: () => void }) {
               Suivant ›
             </Button>
           </>
-        ) : (
+        ) : step === 2 ? (
           <>
             <Button onClick={() => setStep(1)}>‹ Retour</Button>
+            <Button variant="primary" data-primary onClick={() => setStep(3)} disabled={chosen !== null && !chosen.free}>
+              Suivant ›
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button onClick={() => setStep(2)}>‹ Retour</Button>
             <Button variant="primary" data-primary onClick={() => create.mutate()} disabled={!ready || create.isPending || (chosen !== null && !chosen.free)}>
               Créer le match
             </Button>
@@ -354,7 +370,7 @@ function CreateMatchModal({ onClose }: { onClose: () => void }) {
             ))}
             <option value="EXT">Joueur hors club…</option>
           </SelectField>
-          {aSel === 'EXT' && <TextField label="Nom et club du joueur A" value={aName} maxLength={80} onChange={(e) => setAName(e.target.value)} placeholder="ex. Karim Jaziri (CT Monastir)" />}
+          {aSel === 'EXT' && <ExternalPicker label="Joueur A hors club" value={aExt} onChange={setAExt} />}
           <SelectField label="Joueur B" value={bSel} onChange={(e) => setB(e.target.value)}>
             {list
               .filter((p) => p.id !== aSel)
@@ -365,11 +381,46 @@ function CreateMatchModal({ onClose }: { onClose: () => void }) {
               ))}
             <option value="EXT">Joueur hors club…</option>
           </SelectField>
-          {bSel === 'EXT' && <TextField label="Nom et club du joueur B" value={bName} maxLength={80} onChange={(e) => setBName(e.target.value)} placeholder="ex. Lina Haddad (ES Sahel)" />}
+          {bSel === 'EXT' && <ExternalPicker label="Joueur B hors club" value={bExt} onChange={setBExt} />}
           <div className="grid grid-cols-[1fr_120px] gap-2">
             <TextField label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
             {canBook && <TextField label="Heure" type="time" step={1800} value={time} onChange={(e) => setTime(e.target.value)} />}
           </div>
+        </div>
+      ) : step === 3 ? (
+        <div className="flex flex-col gap-2" role="radiogroup" aria-label="Résultat et score visibles par">
+          <span className="text-xs text-mut">Résultat et score visibles par</span>
+          {(
+            [
+              ['CLUB', 'Tout le club', 'Tous les comptes du club, dans Matchs et sur l’accueil.'],
+              ['CONCERNED', 'Les concernés', 'Les 2 joueurs, leurs parents, leurs entraîneurs, l’arbitre et la direction.'],
+            ] as const
+          ).map(([v, t, sub]) => (
+            <button
+              key={v}
+              type="button"
+              role="radio"
+              aria-checked={visibility === v}
+              onClick={() => setVisibility(v)}
+              className={`flex gap-3 rounded-[20px] border-[1.5px] px-3.5 py-3 text-start ${visibility === v ? 'border-sel bg-[color-mix(in_srgb,var(--sel)_9%,var(--card))]' : 'border-line'}`}
+            >
+              <span className={`mt-0.5 grid size-5 flex-none place-items-center rounded-full border-2 ${visibility === v ? 'border-sel' : 'border-mut'}`}>
+                {visibility === v && <i className="size-2.5 rounded-full bg-sel" />}
+              </span>
+              <span>
+                <b className="font-semibold">{t}</b>
+                <span className="block text-[13px] text-mut">{sub}</span>
+              </span>
+            </button>
+          ))}
+          <span className="mt-2 text-xs text-mut">Hors du club</span>
+          <label className="flex items-center justify-between gap-3 rounded-[20px] border-[1.5px] border-line px-3.5 py-3">
+            <span>
+              <b className="font-semibold">Lien de suivi</b>
+              <span className="block text-[13px] text-mut">Pour une famille hors club : ce match seulement, expire 48 h après la fin.</span>
+            </span>
+            <input type="checkbox" className="size-5 flex-none" checked={share} onChange={(e) => setShare(e.target.checked)} />
+          </label>
         </div>
       ) : (
         <div className="flex flex-col gap-3">

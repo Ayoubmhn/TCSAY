@@ -248,6 +248,8 @@ export class TournamentsService {
             playerAName: m.a?.name ?? `${TBD}`,
             playerBId: m.b?.playerId ?? null,
             playerBName: m.b?.name ?? `${TBD}`,
+            externalAId: m.a?.externalPlayerId ?? null,
+            externalBId: m.b?.externalPlayerId ?? null,
             setsToWin: t.setsToWin,
             games: t.games,
             tiebreak: t.tiebreak,
@@ -292,11 +294,12 @@ export class TournamentsService {
     const t = await this.find(m.tournamentId);
     const winnerName = m.winner === 0 ? m.playerAName : m.playerBName;
     const winnerId = m.winner === 0 ? m.playerAId : m.playerBId;
+    const winnerExt = m.winner === 0 ? m.externalAId : m.externalBId;
     if (t.format === TournamentFormat.KNOCKOUT) {
       const next = await this.prisma.match.findFirst({ where: { tournamentId: t.id, round: m.round + 1, position: Math.floor(m.position / 2) } });
       if (next) {
         const side = m.position % 2 ? 'B' : 'A';
-        const n = await this.prisma.match.update({ where: { id: next.id }, data: side === 'A' ? { playerAId: winnerId, playerAName: winnerName } : { playerBId: winnerId, playerBName: winnerName } });
+        const n = await this.prisma.match.update({ where: { id: next.id }, data: side === 'A' ? { playerAId: winnerId, playerAName: winnerName, externalAId: winnerExt } : { playerBId: winnerId, playerBName: winnerName, externalBId: winnerExt } });
         // Les deux joueurs du match suivant sont connus : familles et arbitre prévenus de l'horaire.
         if (t.drawPublished && !n.playerAName.startsWith(TBD) && !n.playerBName.startsWith(TBD)) {
           const users = [...(await this.familyOf([n.playerAId, n.playerBId])), ...(n.refereeUserId ? [n.refereeUserId] : [])];
@@ -333,7 +336,7 @@ export class TournamentsService {
     if (next) {
       await this.prisma.match.update({
         where: { id: next.id },
-        data: m.position % 2 ? { playerBId: null, playerBName: TBD } : { playerAId: null, playerAName: TBD },
+        data: m.position % 2 ? { playerBId: null, playerBName: TBD, externalBId: null } : { playerAId: null, playerAName: TBD, externalAId: null },
       });
     } else {
       await this.prisma.tournament.update({ where: { id: m.tournamentId }, data: { status: TournamentStatus.RUNNING, winnerName: null } });

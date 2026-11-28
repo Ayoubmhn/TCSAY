@@ -30,6 +30,8 @@ export type TournamentBase = {
   notes: string | null;
   /** Résultats visibles de tous, sinon seulement joueurs concernés, parents et direction. */
   resultsPublic: boolean;
+  /** Lien public sans compte (« /p/<slug> ») ; null = pas de lien. */
+  publicSlug?: string | null;
   /** Score en direct, sinon résultat à la fin du match. */
   liveScoring: boolean;
   /** Tableau et créneaux publiés aux familles. */

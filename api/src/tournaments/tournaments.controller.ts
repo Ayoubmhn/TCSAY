@@ -29,6 +29,18 @@ import { assertVersion, fullName } from '../common/rules';
 import { PrismaService } from '../prisma/prisma.service';
 import { Eligibility, roundLabel, TBD, TournamentsService } from './tournaments.service';
 import { pl } from '../common/plural';
+import { ExternalPlayersService } from '../matches/external-players';
+import { randomBytes } from 'node:crypto';
+
+/** « Open de Sayada U16 » → « open-de-sayada-u16 ». */
+const slugify = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40) || 'tournoi';
 
 /** « 2026-10-24 » → « samedi 24 octobre ». */
 const frDate = (iso: string) => dayFromIso(iso).toLocaleDateString('fr-FR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' });
@@ -97,10 +109,16 @@ class UpdateDto extends TournamentDto {
 }
 
 class EntryDto {
-  @ValidateIf((o: EntryDto) => !o.name) @IsUUID() playerId?: string;
+  @ValidateIf((o: EntryDto) => !o.name && !o.externalPlayerId) @IsUUID() playerId?: string;
   /** Joueur extérieur (nom, club). */
-  @ValidateIf((o: EntryDto) => !o.playerId) @IsString() @IsNotEmpty({ message: 'Nom du joueur obligatoire.' }) @MaxLength(80) name?: string;
+  @ValidateIf((o: EntryDto) => !o.playerId && !o.externalPlayerId) @IsString() @IsNotEmpty({ message: 'Nom du joueur obligatoire.' }) @MaxLength(80) name?: string;
   @IsOptional() @IsString() @MaxLength(300) derogationReason?: string;
+  /** Joueur extérieur déjà connu (liste « Joueurs extérieurs »). */
+  @IsOptional() @IsUUID() externalPlayerId?: string;
+}
+
+class PublicLinkDto {
+  @IsBoolean() enabled: boolean;
 }
 
 class SeedDto {
@@ -142,6 +160,7 @@ export class TournamentsController {
     private readonly tournaments: TournamentsService,
     private readonly access: AccessService,
     private readonly audit: AuditService,
+    private readonly externals: ExternalPlayersService,
   ) {}
 
   private manager(user: AuthUser) {
@@ -175,6 +194,7 @@ export class TournamentsController {
       winnerName: t.winnerName,
       notes: t.notes,
       resultsPublic: t.resultsPublic,
+      publicSlug: t.publicSlug,
       liveScoring: t.liveScoring,
       drawPublished: t.drawPublished,
       referee: t.refereeUserId || t.refereeName ? { userId: t.refereeUserId, name: t.refereeName } : null,
@@ -451,7 +471,14 @@ export class TournamentsController {
         return { id: existing.id };
       }
     }
-    const e = await this.prisma.tournamentEntry.create({ data: { tournamentId: id, playerId: dto.playerId ?? null, name, derogationReason: derogation } });
+    // Joueur hors club : fiche « Joueurs extérieurs » retrouvée ou créée (historique, pas de doublon).
+    const ext = dto.playerId ? null : await this.externals.resolve(actor.id, { id: dto.externalPlayerId, text: name });
+    if (ext) {
+      name = ext.label;
+      const dup = await this.prisma.tournamentEntry.findFirst({ where: { tournamentId: id, externalPlayerId: ext.id, status: { not: 'WITHDRAWN' } } });
+      if (dup) throw new BadRequestException('Joueur déjà inscrit.');
+    }
+    const e = await this.prisma.tournamentEntry.create({ data: { tournamentId: id, playerId: dto.playerId ?? null, externalPlayerId: ext?.id ?? null, name, derogationReason: derogation } });
     await this.audit.log(actor.id, { action: 'Inscription au tournoi', entity: 'Tournament', entityId: id, target: `${t.name} · ${name}`, reason: derogation ?? undefined });
     if (dto.playerId) await this.tournaments.notify(await this.tournaments.familyOf([dto.playerId]), `Inscription au tournoi ${t.name}`, `${name} est inscrit.`, `/tournois/${id}`);
     return { id: e.id };
@@ -530,6 +557,21 @@ export class TournamentsController {
     await this.tournaments.notify(await this.tournaments.familyOf([m.playerAId, m.playerBId]), `Résultat : ${dto.winner ? m.playerBName : m.playerAName} gagne`, `${m.playerAName} – ${m.playerBName} · ${score}.`, `/matchs/${matchId}`);
     await this.tournaments.afterMatch(matchId);
     return { ok: true };
+  }
+
+  /**
+   * Lien public (sans compte) : tableau, programme du jour et scores ; noms des joueurs en « Prénom N. ».
+   * Désactiver coupe le lien ; le réactiver en donne un nouveau.
+   */
+  @Post(':id/public-link')
+  @HttpCode(200)
+  @Perm('tournaments.manage')
+  async publicLink(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: PublicLinkDto) {
+    const t = await this.tournaments.find(id);
+    const slug = dto.enabled ? (t.publicSlug ?? `${slugify(t.name)}-${randomBytes(4).toString('hex')}`) : null;
+    await this.prisma.tournament.update({ where: { id }, data: { publicSlug: slug, version: { increment: 1 } } });
+    if (Boolean(slug) !== Boolean(t.publicSlug)) await this.audit.log(actor.id, { action: slug ? 'Lien public du tournoi créé' : 'Lien public du tournoi coupé', entity: 'Tournament', entityId: id, target: t.name });
+    return { slug };
   }
 
   /** Publie (ou retire) le tableau et les créneaux : les familles inscrites sont prévenues à la publication. */

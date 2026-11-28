@@ -58,6 +58,7 @@ const PLAYER_MENU: MenuItem[] = [
     icon: IconTrophy,
     children: [
       { label: 'Matchs', path: '/matchs' },
+      { label: 'Mes matchs (historique)', path: '/matchs/historique' },
       { label: 'Tournois', path: '/tournois' },
     ],
   },
@@ -139,6 +140,7 @@ const ADMIN_MENU: MenuItem[] = [
     children: [
       { label: 'Matchs', path: '/matchs' },
       { label: 'Tournois', path: '/tournois' },
+      { label: 'Joueurs extérieurs', path: '/admin/joueurs-exterieurs', perm: ['matches.manage', 'tournaments.manage'] },
     ],
   },
   {
