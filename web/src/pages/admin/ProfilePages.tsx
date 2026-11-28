@@ -97,6 +97,11 @@ export function PlayerProfilePage() {
               {p.notes && <KeyValue label="Remarques">{p.notes}</KeyValue>}
               {p.origin === 'IMPORT' && <KeyValue label="Origine">Import du cahier{p.importRef ? ` · ${p.importRef}` : ''}</KeyValue>}
               <KeyValue label="Compte">{p.hasAccount ? 'Actif' : 'Sans compte (suivi par le parent)'}</KeyValue>
+              <KeyValue label="Matchs">
+                <Link className="font-medium text-pri hover:underline" to={`/matchs/historique?joueur=${p.id}`}>
+                  Historique des matchs ›
+                </Link>
+              </KeyValue>
               {p.derogationReason && <KeyValue label="Dérogation">{p.derogationReason}</KeyValue>}
               <KeyValue label="Parents">
                 {p.parents.length

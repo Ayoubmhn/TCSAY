@@ -48,6 +48,7 @@ const PLAYER_MENU: MenuItem[] = [
       { label: 'Suivi et progression', path: '/suivi', module: ['evaluation-seances', 'bilans'] },
       { label: 'Exercices', path: '/exercices', module: 'exercices' },
       { label: 'Matchs', path: '/matchs' },
+      { label: 'Mes matchs (historique)', path: '/matchs/historique' },
       { label: 'Mes séances', path: '/seances' },
       { label: 'Mes absences', path: '/absences' },
       { label: 'Disponibilités', path: '/disponibilites', module: 'disponibilites' },
@@ -128,6 +129,7 @@ const ADMIN_MENU: MenuItem[] = [
     children: [
       { label: 'Matchs', path: '/matchs' },
       { label: 'Tournois', path: '/tournois' },
+      { label: 'Joueurs extérieurs', path: '/admin/joueurs-exterieurs', perm: ['matches.manage', 'tournaments.manage'] },
     ],
   },
   {

@@ -21,7 +21,9 @@ import { ProgressController } from './attendance/progress.controller';
 import { EvaluationsController } from './evaluations/evaluations.controller';
 import { ExercisesController } from './exercises/exercises.controller';
 import { PaymentAccessController } from './access/payment-access.controller';
+import { ExternalPlayersController, ExternalPlayersService } from './matches/external-players';
 import { MatchesController } from './matches/matches.controller';
+import { PublicResultsController } from './matches/public-results.controller';
 import { AuditController } from './audit/audit.controller';
 import { AuthController } from './auth/auth.controller';
 import { AuthGuard } from './auth/auth.guard';
@@ -138,6 +140,8 @@ import { WeatherService } from './weather/weather.service';
     ExercisesController,
     PaymentAccessController,
     MatchesController,
+    ExternalPlayersController,
+    PublicResultsController,
     EventsController,
     EmailsController,
     AuditController,
@@ -163,6 +167,7 @@ import { WeatherService } from './weather/weather.service';
     PaymentConfigService,
     LateInstallmentsService,
     TournamentsService,
+    ExternalPlayersService,
     PushService,
     ReceiptsService,
     PlayersImportService,

@@ -975,17 +975,50 @@ model Match {
   /// Arbitre : compte du club (saisit les points) ou nom d'une personne hors club.
   refereeUserId String?     @db.Uuid
   refereeName   String?
+  /// Qui voit le résultat (hors tournoi) : CLUB (tous les comptes) ou CONCERNED (joueurs, familles, entraîneurs, arbitre, direction).
+  visibility    String      @default("CLUB")
+  /// Lien de suivi sans compte (famille hors club) : ce match seulement, lecture seule, expire 48 h après la fin.
+  shareToken    String?     @unique
+  /// Adversaires hors club (liste « Joueurs extérieurs »).
+  externalAId   String?     @db.Uuid
+  externalBId   String?     @db.Uuid
 
-  tournament  Tournament?  @relation(fields: [tournamentId], references: [id])
-  reservation Reservation? @relation(fields: [reservationId], references: [id])
-  playerA     Player?      @relation("MatchPlayerA", fields: [playerAId], references: [id])
-  playerB     Player?      @relation("MatchPlayerB", fields: [playerBId], references: [id])
-  createdBy   User         @relation(fields: [createdById], references: [id])
+  tournament  Tournament?     @relation(fields: [tournamentId], references: [id])
+  externalA   ExternalPlayer? @relation("MatchExternalA", fields: [externalAId], references: [id])
+  externalB   ExternalPlayer? @relation("MatchExternalB", fields: [externalBId], references: [id])
+  reservation Reservation?    @relation(fields: [reservationId], references: [id])
+  playerA     Player?         @relation("MatchPlayerA", fields: [playerAId], references: [id])
+  playerB     Player?         @relation("MatchPlayerB", fields: [playerBId], references: [id])
+  createdBy   User            @relation(fields: [createdById], references: [id])
   points      MatchPoint[]
   albums      Album[]
 
   @@index([date])
   @@index([status])
+}
+
+/// Joueur d'un autre club (adversaire) : nom, club, année de naissance si connue. Aucun contact, aucun compte.
+/// Rattaché à un joueur du club s'il s'inscrit (ses matchs passent sur sa fiche) ; doublons fusionnés.
+model ExternalPlayer {
+  id           String    @id @default(uuid()) @db.Uuid
+  name         String
+  club         String?
+  birthYear    Int?
+  /// Rattaché à ce joueur du club (ses anciens matchs passent sur sa fiche).
+  playerId     String?   @db.Uuid
+  /// Doublon fusionné dans cet autre joueur extérieur.
+  mergedIntoId String?   @db.Uuid
+  archivedAt   DateTime?
+  createdById  String    @db.Uuid
+  version      Int       @default(1)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  matchesA Match[]           @relation("MatchExternalA")
+  matchesB Match[]           @relation("MatchExternalB")
+  entries  TournamentEntry[]
+
+  @@index([name])
 }
 
 /// Point d'un match, dans l'ordre (seq) : l'annulation retire le dernier.
@@ -1372,6 +1405,8 @@ model Tournament {
   restMinutes   Int              @default(60)
   status        TournamentStatus @default(REGISTRATION)
   winnerName    String?
+  /// Lien public (sans compte) : tableau, programme et scores ; null = pas de lien.
+  publicSlug    String?          @unique
   notes         String?
   createdById   String           @db.Uuid
   version       Int              @default(1)
@@ -1397,13 +1432,15 @@ model TournamentEntry {
   status           String    @default("CONFIRMED") // CONFIRMED, PENDING (demande d'une famille), WITHDRAWN
   derogationReason String? // hors critères d'âge ou de catégorie
   requestedById    String?   @db.Uuid
+  externalPlayerId String?   @db.Uuid
   /// Inscription payante : réglée (date, par qui).
   paidAt           DateTime?
   paidById         String?   @db.Uuid
   createdAt        DateTime  @default(now())
 
-  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
-  player     Player?    @relation(fields: [playerId], references: [id])
+  tournament Tournament      @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  player     Player?         @relation(fields: [playerId], references: [id])
+  external   ExternalPlayer? @relation(fields: [externalPlayerId], references: [id])
 
   @@unique([tournamentId, playerId])
 }

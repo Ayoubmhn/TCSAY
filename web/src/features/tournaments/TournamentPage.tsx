@@ -21,6 +21,7 @@ import { api } from '../../lib/api';
 import { DT, fD, pl } from '../../lib/format';
 import type { Player } from '../../lib/types';
 import { useAction } from '../../lib/useAction';
+import { ExternalPicker, type ExternalValue } from '../matches/ExternalPicker';
 import { RefereePicker, type Referee } from './RefereePicker';
 import { TournamentForm } from './TournamentForm';
 import { STATUS, type Conflict, type TEntry, type TMatch, type TournamentDetail } from './types';
@@ -33,13 +34,14 @@ const day = (iso: string | null) => (iso ? fD(iso.slice(0, 10), { weekday: 'shor
 function AddEntry({ tournamentId }: { tournamentId: string }) {
   const toast = useToast();
   const [q, setQ] = useState('');
-  const [ext, setExt] = useState('');
+  const [ext, setExt] = useState<ExternalValue>({ text: '' });
+  const [extKey, setExtKey] = useState(0);
   const [derog, setDerog] = useState<{ id: string; name: string; why: string }>();
   const found = useQuery({ queryKey: ['players', 'tournament', q.trim()], queryFn: () => api.get<Player[]>('/players', { q: q.trim() }), enabled: q.trim().length >= 2 });
-  const add = useAction((body: { playerId?: string; name?: string; derogationReason?: string }) => api.post(`/tournaments/${tournamentId}/entries`, body), {
+  const add = useAction((body: { playerId?: string; name?: string; externalPlayerId?: string; derogationReason?: string }) => api.post(`/tournaments/${tournamentId}/entries`, body), {
     invalidate: KEYS,
     success: 'Joueur inscrit.',
-    onSuccess: () => (setQ(''), setExt(''), setDerog(undefined)),
+    onSuccess: () => (setQ(''), setExt({ text: '' }), setExtKey((k) => k + 1), setDerog(undefined)),
   });
   const tryAdd = (p: Player) =>
     api
@@ -52,8 +54,10 @@ function AddEntry({ tournamentId }: { tournamentId: string }) {
       <div className="grid grid-cols-1 gap-3 min-[561px]:grid-cols-2">
         <TextField label="Inscrire un joueur du club" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom ou code TCSAY" />
         <div className="flex items-end gap-2">
-          <TextField label="ou un joueur extérieur (nom, club)" value={ext} maxLength={80} onChange={(e) => setExt(e.target.value)} placeholder="ex. Karim Jaziri (CT Monastir)" />
-          <ActionIcon kind="add" primary label="Inscrire le joueur extérieur" onClick={() => (ext.trim() ? add.mutate({ name: ext.trim() }) : toast('Saisissez le nom.'))} />
+          <div className="min-w-0 flex-1">
+            <ExternalPicker key={extKey} label="ou un joueur extérieur" value={ext} onChange={setExt} />
+          </div>
+          <ActionIcon kind="add" primary label="Inscrire le joueur extérieur" onClick={() => (ext.text.trim() ? add.mutate({ name: ext.text.trim(), externalPlayerId: ext.id }) : toast('Saisissez le nom.'))} />
         </div>
       </div>
       {q.trim().length >= 2 && (
@@ -365,6 +369,48 @@ function DayProgram({ t, matches }: { t: TournamentDetail; matches: TMatch[] }) 
   );
 }
 
+/** Lien public du tournoi (sans compte) : tableau, programme et scores ; copier, WhatsApp, couper. */
+function PublicLinkModal({ t, onClose }: { t: TournamentDetail; onClose: () => void }) {
+  const toast = useToast();
+  const set = useAction((enabled: boolean) => api.post<{ slug: string | null }>(`/tournaments/${t.id}/public-link`, { enabled }), {
+    invalidate: KEYS,
+    success: (r) => (r.slug ? 'Lien public actif.' : 'Lien public coupé : il ne marche plus.'),
+  });
+  const url = t.publicSlug ? `${window.location.origin}/p/${t.publicSlug}` : '';
+  return (
+    <Modal open title="Lien public du tournoi" onClose={onClose} footer={<Button onClick={onClose}>Fermer</Button>}>
+      <div className="flex flex-col gap-3">
+        <label className="flex items-center justify-between gap-3 rounded-[20px] border-[1.5px] border-line px-3.5 py-3">
+          <span>
+            <b className="font-semibold">Lien public</b>
+            <span className="block text-[13px] text-mut">Tableau, programme du jour et scores, sans compte.</span>
+          </span>
+          <input type="checkbox" className="size-5 flex-none" checked={Boolean(t.publicSlug)} disabled={set.isPending} onChange={(e) => set.mutate(e.target.checked)} />
+        </label>
+        {url && (
+          <Card className="gap-2">
+            <span className="text-[13px] text-mut">Lien public</span>
+            <b className="break-all font-semibold">{url}</b>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button onClick={() => navigator.clipboard?.writeText(url).then(() => toast('Lien copié.'), () => toast(url))}>Copier</Button>
+              <a className="inline-flex items-center rounded-full bg-btn px-4 py-2 text-sm font-medium" href={`https://wa.me/?text=${encodeURIComponent(`${t.name} : tableau et résultats en direct ${url}`)}`} target="_blank" rel="noopener noreferrer">
+                WhatsApp
+              </a>
+              <a className="inline-flex items-center rounded-full bg-btn px-4 py-2 text-sm font-medium" href={url} target="_blank" rel="noopener noreferrer">
+                Ouvrir
+              </a>
+            </div>
+          </Card>
+        )}
+        <span className="text-[13px] text-mut">
+          La page publique montre les noms (prénom et initiale du nom), le club et les scores. Jamais les statistiques, les photos ni les contacts. Couper le lien
+          le rend inutilisable ; le réactiver en donne un nouveau.
+        </span>
+      </div>
+    </Modal>
+  );
+}
+
 function PaidPill({ e }: { e: TEntry }) {
   return e.paid ? <Pill tone="g">Inscription payée</Pill> : <Pill tone="r">Inscription à payer</Pill>;
 }
@@ -383,6 +429,7 @@ export function TournamentPage() {
   }, [t?.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const [editing, setEditing] = useState(false);
   const [details, setDetails] = useState(false);
+  const [publicOpen, setPublicOpen] = useState(false);
   const [result, setResult] = useState<TMatch>();
   const [refereeOf, setRefereeOf] = useState<TMatch>();
   const [cancelling, setCancelling] = useState(false);
@@ -472,6 +519,9 @@ export function TournamentPage() {
           <Button variant={t.drawPublished ? undefined : 'primary'} onClick={() => publish.mutate(!t.drawPublished)} disabled={publish.isPending}>
             {t.drawPublished ? 'Retirer la publication' : 'Publier le tableau'}
           </Button>
+        )}
+        {manage && t.status !== 'CANCELLED' && (
+          <Button onClick={() => setPublicOpen(true)}>{t.publicSlug ? 'Lien public · actif' : 'Lien public'}</Button>
         )}
         {manage && t.matches.length > 0 && (
           <ActionIcon kind="print" label="Imprimer la feuille (tableau ou poule, PDF)" onClick={() => window.open(`/impression/tournoi/${t.id}`, '_blank', 'noopener')} />
@@ -686,6 +736,7 @@ export function TournamentPage() {
       )}
 
       <TournamentForm open={editing} tournament={t} onClose={() => setEditing(false)} />
+      {publicOpen && <PublicLinkModal t={t} onClose={() => setPublicOpen(false)} />}
       <ResultModal tournamentId={t.id} match={result} onClose={() => setResult(undefined)} />
       <RefereeModal tournamentId={t.id} match={refereeOf} onClose={() => setRefereeOf(undefined)} />
       <ConfirmModal
