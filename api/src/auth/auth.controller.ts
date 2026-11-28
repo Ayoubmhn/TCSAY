@@ -273,7 +273,13 @@ export class AuthController {
       where: { id: user.id },
       select: { phone: true, cin: true, createdAt: true, lastLoginAt: true, guideSeen: true },
     });
-    const players = user.role === 'PARENT' ? kids.map((k) => k.player) : self ? [self] : [];
+    // Parent qui joue aussi au club : ses enfants puis lui-même (« Moi » dans les sélecteurs du site).
+    const players =
+      user.role === 'PARENT'
+        ? [...kids.map((k) => k.player), ...(self && user.roles.includes('PLAYER') && !kids.some((k) => k.player.id === self.id) ? [self] : [])]
+        : self
+          ? [self]
+          : [];
     const [mine, theirs] = await Promise.all([this.photos.forUsers([user.id]), this.photos.forPlayers(players)]);
     return {
       ...user,
@@ -281,7 +287,7 @@ export class AuthController {
       photoUrl: mine.get(user.id) ?? null,
       // Modules coupés pour cette mise en ligne (MODULES_COUPES) : le site les retire du menu et des écrans.
       disabledModules: disabledModules(),
-      players: players.map(({ userId: _u, ...p }) => ({ ...p, photoUrl: theirs.get(p.id) ?? null })),
+      players: players.map(({ userId: _u, ...p }) => ({ ...p, photoUrl: theirs.get(p.id) ?? null, self: p.id === user.playerId })),
     };
   }
 

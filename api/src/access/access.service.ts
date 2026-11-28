@@ -17,7 +17,10 @@ export class AccessService {
         where: { parentId: user.id, player: { archivedAt: null } },
         select: { playerId: true },
       });
-      return links.map((l) => l.playerId);
+      const ids = links.map((l) => l.playerId);
+      // Parent qui joue aussi au club : ses propres séances, paiements… avec ceux de ses enfants (« Moi »).
+      if (user.playerId && user.roles.includes(Role.PLAYER) && !ids.includes(user.playerId)) ids.push(user.playerId);
+      return ids;
     }
     return [];
   }

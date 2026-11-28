@@ -6,7 +6,8 @@ import { NotificationBell } from '../components/NotificationBell';
 import { WeatherButton } from '../components/WeatherButton';
 import { Avatar } from '../components/ui/Avatar';
 import { Brand, Logo } from '../components/ui/Brand';
-import { IconChevron, IconLogout, IconMail, IconSettings } from '../components/ui/Icons';
+import { AccountMenu } from '../components/AccountMenu';
+import { IconChevron, IconMail } from '../components/ui/Icons';
 import { MenuButton } from '../components/ui/MenuButton';
 import { Badge } from '../components/ui/Pill';
 import { useI18n } from '../lib/i18n';
@@ -193,7 +194,7 @@ function SideContent({ onNavigate }: { onNavigate?: () => void }) {
       )}
 
       {/* Carte utilisateur : avatar, nom, email, déconnexion */}
-      <div className="flex flex-none items-center gap-2 rounded-[24px] border-[1.5px] border-line bg-card p-3">
+      <div className="relative flex flex-none items-center gap-2 rounded-[24px] border-[1.5px] border-line bg-card p-3">
         <Avatar first={me.firstName} last={me.lastName} photo={me.photoUrl} />
         <div className="min-w-0 flex-1">
           {/* Nom en entier, sur deux lignes au besoin (jamais coupé) */}
@@ -205,27 +206,8 @@ function SideContent({ onNavigate }: { onNavigate?: () => void }) {
             <span className="truncate">{me.email ?? me.cin}</span>
           </span>
         </div>
-        {/* Boutons l'un sous l'autre : le nom garde la largeur pour s'afficher en entier */}
-        <div className="flex flex-none flex-col gap-0.5">
-          <Link
-            to="/parametres"
-            onClick={onNavigate}
-            aria-label={t('Paramètres')}
-            title={t('Paramètres')}
-            className="grid h-8 w-8 flex-none place-items-center rounded-[12px] text-mut hover:bg-fld hover:text-fg"
-          >
-            <IconSettings />
-          </Link>
-          <button
-            type="button"
-            onClick={logout}
-            aria-label={t('Déconnexion')}
-            title={t('Déconnexion')}
-            className="grid h-8 w-8 flex-none place-items-center rounded-[12px] text-mut hover:bg-fld hover:text-fg"
-          >
-            <IconLogout />
-          </button>
-        </div>
+        {/* Un seul bouton ⋮ : Paramètres et Déconnexion dans une petite liste (le nom garde toute la largeur). */}
+        <AccountMenu onNavigate={onNavigate} onLogout={logout} />
       </div>
     </>
   );

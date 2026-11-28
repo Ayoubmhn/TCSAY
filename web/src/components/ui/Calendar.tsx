@@ -7,7 +7,18 @@ import { Segmented } from './Segmented';
 type Mode = 'Mois' | 'Semaine';
 
 /** Calendrier (.cal) : Lun → Dim, jours en cercles, points = séances, jour choisi en --sel, bascule Mois / Semaine. */
-export function Calendar({ dots, value, onChange }: { dots: Set<string>; value: string; onChange: (day: string) => void }) {
+export function Calendar({
+  dots,
+  dotColors,
+  value,
+  onChange,
+}: {
+  dots: Set<string>;
+  /** Plusieurs personnes (famille) : une couleur de point par personne ce jour-là (3 au plus). */
+  dotColors?: Map<string, string[]>;
+  value: string;
+  onChange: (day: string) => void;
+}) {
   const [mode, setMode] = useState<Mode>('Mois');
   const [month, setMonth] = useState(value.slice(0, 7) + '-01');
   const today = todayIso();
@@ -79,7 +90,13 @@ export function Calendar({ dots, value, onChange }: { dots: Set<string>; value: 
               } ${out ? 'opacity-35' : ''} ${day === today ? 'outline-[1.5px] -outline-offset-[1.5px] outline-fg outline' : ''}`}
             >
               {Number(day.slice(8))}
-              {dot && (
+              {dot && dotColors?.get(day) ? (
+                <span className="absolute bottom-1.5 left-1/2 flex -translate-x-1/2 gap-[3px]">
+                  {dotColors.get(day)!.slice(0, 3).map((c) => (
+                    <span key={c} className="h-[5px] w-[5px] rounded-full" style={{ background: on ? '#fff' : c }} />
+                  ))}
+                </span>
+              ) : dot && (
                 <span className={`absolute bottom-1.5 left-1/2 h-[5px] w-[5px] -translate-x-1/2 rounded-full ${on ? 'bg-white' : 'bg-pri'}`} />
               )}
             </button>

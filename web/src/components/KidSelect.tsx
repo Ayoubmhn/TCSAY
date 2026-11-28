@@ -10,7 +10,7 @@ export function KidSelect() {
     <FilterSelect label="Choisir le joueur" data-guide="enfant" value={playerId} onChange={(e) => setPlayerId(e.target.value)}>
       {me.players.map((p) => (
         <option key={p.id} value={p.id}>
-          {p.firstName} {p.lastName}
+          {p.self ? 'Moi' : `${p.firstName} ${p.lastName}`}
         </option>
       ))}
     </FilterSelect>

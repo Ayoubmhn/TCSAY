@@ -55,7 +55,18 @@ export function BalancePill({ c }: { c: GroupCounter }) {
 }
 
 /** Lignes du détail : séances manquées (à rattraper, rattrapage prévu ou fait) et séances en plus non utilisées. */
-export function CounterLines({ c, limit = 6, onProgram }: { c: GroupCounter; limit?: number; onProgram?: (init: ProgramInit) => void }) {
+export function CounterLines({
+  c,
+  limit = 6,
+  onProgram,
+  withMakeups = false,
+}: {
+  c: GroupCounter;
+  limit?: number;
+  onProgram?: (init: ProgramInit) => void;
+  /** Afficher aussi les séances en plus qui ont servi de rattrapage (vue famille). */
+  withMakeups?: boolean;
+}) {
   const lines = [
     ...c.missed.map((m) => ({
       key: `m${m.slotId}${m.date}`,
@@ -82,12 +93,12 @@ export function CounterLines({ c, limit = 6, onProgram }: { c: GroupCounter; lim
       ),
     })),
     ...c.extra
-      .filter((e) => !e.covers)
+      .filter((e) => withMakeups || !e.covers)
       .map((e) => ({
         key: `e${e.slotId}${e.date}`,
         date: e.date,
         text: `${short(e.date)} · ${e.reason}`,
-        pill: <Pill tone="b">{e.done ? (e.oneOff?.type === 'SPECIAL' ? 'Donnée' : 'En avance') : 'Prévue'}</Pill>,
+        pill: <Pill tone="b">{e.covers ? 'En plus · rattrapage' : e.done ? (e.oneOff?.type === 'SPECIAL' ? 'Donnée' : 'En avance') : 'Prévue'}</Pill>,
       })),
   ].sort((a, b) => b.date.localeCompare(a.date));
   if (!lines.length) return <p className="m-0 text-[13px] text-mut">Aucune séance annulée ni en plus sur la période.</p>;

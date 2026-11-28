@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react';
 import { NavLink } from 'react-router';
 import { useMe } from '../auth/AuthContext';
-import { IconBell, IconCalendar, IconCard, IconChart, IconClipboard, IconHome, IconTrophy, IconWallet } from '../components/ui/Icons';
+import { IconBell, IconCalendar, IconCard, IconChart, IconClipboard, IconCourt, IconHome, IconTrophy, IconWallet } from '../components/ui/Icons';
 import { apiUrl } from '../lib/api';
 import { initials } from '../lib/format';
 import { useI18n } from '../lib/i18n';
@@ -32,7 +32,7 @@ function tabsFor(me: ReturnType<typeof useMe>): Tab[] {
     { label: 'Accueil', path: '/', Icon: IconHome, end: true },
     { label: 'Séances', path: '/seances', Icon: IconCalendar },
     { label: 'Paiements', path: '/paiements', Icon: IconCard },
-    { label: 'Matchs', path: '/matchs', Icon: IconTrophy },
+    { label: 'Réserver', path: '/reserver', Icon: IconCourt },
   ];
 }
 

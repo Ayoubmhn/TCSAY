@@ -41,24 +41,31 @@ export const isGroup = (item: MenuItem): item is Extract<MenuItem, { children: M
 
 const PLAYER_MENU: MenuItem[] = [
   { label: 'Accueil', path: '/', icon: IconHome },
+  { label: 'Mes séances', path: '/seances', icon: IconCalendar },
+  { label: 'Mes paiements', path: '/paiements', icon: IconCard },
   {
-    label: 'Mon activité',
+    label: 'Mon suivi',
     icon: IconRacket,
     children: [
       { label: 'Suivi et progression', path: '/suivi', module: ['evaluation-seances', 'bilans'] },
-      { label: 'Exercices', path: '/exercices', module: 'exercices' },
-      { label: 'Matchs', path: '/matchs' },
-      { label: 'Mes séances', path: '/seances' },
       { label: 'Mes absences', path: '/absences' },
+      { label: 'Exercices', path: '/exercices', module: 'exercices' },
       { label: 'Disponibilités', path: '/disponibilites', module: 'disponibilites' },
     ],
   },
-  { label: 'Mes paiements', path: '/paiements', icon: IconCard },
-  { label: 'Réserver un terrain', path: '/reserver', icon: IconCourt },
-  { label: 'Tournois', path: '/tournois', icon: IconTrophy },
+  {
+    label: 'Compétition',
+    icon: IconTrophy,
+    children: [
+      { label: 'Matchs', path: '/matchs' },
+      { label: 'Tournois', path: '/tournois' },
+    ],
+  },
   { label: 'Événements', path: '/evenements', icon: IconCalendar },
   { label: 'Photos', path: '/photos', icon: IconImage },
   { label: 'Réclamations', path: '/reclamations', icon: IconMail },
+  // Réserver un terrain en dernier (choix du club).
+  { label: 'Réserver un terrain', path: '/reserver', icon: IconCourt },
 ];
 
 const COACH_MENU: MenuItem[] = [

@@ -49,7 +49,8 @@ export type Me = {
   temporaryPassword?: boolean;
   playerId: string | null;
   coachId: string | null;
-  players: PersonRef[];
+  /** Parent : ses enfants, puis lui-même s'il joue aussi au club (`self`, « Moi »). */
+  players: (PersonRef & { self?: boolean })[];
   /** Photo de profil (adresse signée de l'API, relative à /api/v1). */
   photoUrl?: string | null;
   /** Modules coupés pour cette mise en ligne (version du club) : retirés du menu et des écrans. */
