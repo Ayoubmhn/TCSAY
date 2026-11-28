@@ -363,3 +363,19 @@ export const IconPin = (p: IconProps) => (
     <circle cx="12" cy="10" r="2.4" />
   </Svg>
 );
+/** Trois points verticaux : plus d’actions. */
+export const IconMore = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="5" r="1.4" fill="currentColor" />
+    <circle cx="12" cy="12" r="1.4" fill="currentColor" />
+    <circle cx="12" cy="19" r="1.4" fill="currentColor" />
+  </Svg>
+);
+
+/** Loupe : recherche. */
+export const IconSearch = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-3.5-3.5" />
+  </Svg>
+);
