@@ -3,20 +3,20 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useMe } from '../../auth/AuthContext';
 import { Button } from '../../components/ui/Button';
-import { Card, CardGrid, CardRow, EmptyState } from '../../components/ui/Card';
+import { EmptyState } from '../../components/ui/Card';
 import { SelectField, TextField } from '../../components/ui/Field';
 import { QueryState } from '../../components/ui/Loading';
 import { Modal } from '../../components/ui/Modal';
 import { Note } from '../../components/ui/Note';
 import { PageHeader } from '../../components/ui/PageHeader';
-import { Pill, Pills } from '../../components/ui/Pill';
+import { IconSearch } from '../../components/ui/Icons';
+import { Pill } from '../../components/ui/Pill';
 import { Section } from '../../components/ui/Section';
-import { useViewMode, ViewToggle } from '../../components/ui/ViewToggle';
 import { api } from '../../lib/api';
 import { fD, todayIso } from '../../lib/format';
-import type { Court } from '../../lib/types';
+import type { Grid, SlotState } from '../../lib/types';
 import { useAction } from '../../lib/useAction';
-import { first, type MatchSummary } from './types';
+import type { MatchSummary } from './types';
 
 /** Tout acteur peut créer un match pour en suivre le score (spectateur compris) ; il en saisit ensuite les points. */
 export function useCanManageMatches() {
@@ -32,57 +32,94 @@ export function LivePill() {
   );
 }
 
+/** « Lina Haddad (CT Monastir) » → nom et club (joueur hors club saisi avec son club). */
+export function splitClub(name: string): { name: string; club: string | null } {
+  const m = /^(.*\S)\s*\(([^()]+)\)$/.exec(name.trim());
+  return m ? { name: m[1], club: m[2] } : { name, club: null };
+}
+
+/** Carte compacte : noms (vainqueur en gras) et score à droite, puis tournoi, terrain et date en gris. */
 function MatchCard({ m }: { m: MatchSummary }) {
-  const winner = m.winner === null ? null : m.winner === 0 ? m.playerA.name : m.playerB.name;
+  const shown = m.hidden !== 'private';
+  const bold = (i: 0 | 1) => (shown && m.winner === i ? 'font-semibold' : 'font-medium');
+  const date = fD(m.date, { weekday: 'short', day: 'numeric', month: 'short' });
+  const right =
+    m.status === 'LIVE' ? (
+      <span className="flex items-center gap-1.5 whitespace-nowrap font-semibold text-[#d33]">
+        <span className="inline-block size-2 animate-pulse rounded-full bg-[#e5484d]" aria-hidden="true" />
+        {m.hidden === 'after' ? 'En direct' : m.score || 'En direct'}
+      </span>
+    ) : m.status === 'FINISHED' ? (
+      <span className="whitespace-nowrap font-semibold tabular-nums">{shown ? m.score : ''}</span>
+    ) : m.status === 'SCHEDULED' ? (
+      <span className="whitespace-nowrap text-[13.5px]">{date}</span>
+    ) : null;
+  const info = [
+    m.status === 'ABANDONED' ? null : m.title ?? m.kindLabel,
+    m.court,
+    m.status === 'SCHEDULED' ? null : date,
+    m.status === 'LIVE' && m.live && m.hidden !== 'after' ? `${m.live.point[0] || 'AV'}-${m.live.point[1] || 'AV'}` : null,
+    m.referee?.name ? `Arbitre : ${m.referee.name}` : null,
+  ].filter(Boolean);
   return (
-    <Card>
-      <CardRow>
-        <h3>
-          <Link to={`/matchs/${m.id}`} className="hover:underline">
-            {m.playerA.name} <span className="text-mut">contre</span> {m.playerB.name}
-          </Link>
-        </h3>
-        {m.status === 'LIVE' ? (
-          <LivePill />
-        ) : m.status === 'FINISHED' && m.hidden === 'private' ? (
-          <Pill tone="s">Terminé</Pill>
-        ) : m.status === 'FINISHED' ? (
-          <Pill tone="g">{first(winner ?? '')} gagne</Pill>
-        ) : m.status === 'ABANDONED' ? (
-          <Pill tone="s">Abandon</Pill>
-        ) : (
-          <Pill tone="s">À venir</Pill>
+    <Link to={`/matchs/${m.id}`} className="block rounded-[24px] border-[1.5px] border-line bg-card px-4 py-3 hover:border-pri focus-visible:border-pri">
+      <div className="flex items-start justify-between gap-3">
+        <span className="min-w-0">
+          <span className={bold(0)}>{m.playerA.name}</span> <span className="text-mut">–</span> <span className={bold(1)}>{m.playerB.name}</span>
+        </span>
+        {right}
+      </div>
+      <div className="mt-1 text-[13px] text-mut">
+        {m.status === 'ABANDONED' && (
+          <span className="text-[#b3541e]">
+            Abandon{m.score ? ` à ${m.score}` : ''}
+            {m.endReason ? ` (${m.endReason})` : ''} ·{' '}
+          </span>
         )}
-      </CardRow>
-      <Pills>
-        {(m.score || m.live) && (
-          <Pill tone="b">
-            {m.score}
-            {m.live ? `${m.score ? ' · ' : ''}${m.live.point[0] || 'AV'}-${m.live.point[1] || 'AV'}` : ''}
-          </Pill>
-        )}
-        {m.hidden === 'private' && <Pill tone="s">Résultat non public</Pill>}
-        {m.hidden === 'after' && <Pill tone="s">Résultat à la fin du match</Pill>}
-        <Pill tone="s">{m.title ?? m.kindLabel}</Pill>
-        <Pill tone="b">{fD(m.date, { weekday: 'short', day: 'numeric', month: 'short' })}</Pill>
-        {m.court && <Pill tone="g">{m.court}</Pill>}
-        {m.referee?.name && <Pill tone="s">Arbitre : {m.referee.name}</Pill>}
-      </Pills>
-    </Card>
+        {m.hidden === 'private' && 'Résultat non public · '}
+        {m.status === 'ABANDONED' ? [m.title ?? m.kindLabel, ...info].join(' · ') : info.join(' · ')}
+      </div>
+    </Link>
   );
 }
 
-/** Matchs : en cours (direct), à venir, terminés. Tous les acteurs consultent ; coach et direction créent et saisissent. */
+type Filter = 'all' | 'live' | 'mine' | 'tournament' | 'month';
+
+/** Matchs : recherche, filtres, en direct, à venir, terminés (« Voir plus »). Tous les acteurs consultent et peuvent créer un match. */
 export function MatchesPage() {
   const q = useQuery({ queryKey: ['matches'], queryFn: () => api.get<MatchSummary[]>('/matches'), refetchInterval: 15_000 });
+  const me = useMe();
   const canManage = useCanManageMatches();
   const [creating, setCreating] = useState(false);
-  const [view, setView] = useViewMode('matchs');
-  const list = q.data ?? [];
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
+  const [more, setMore] = useState(10);
+  const mine = new Set([...me.players.map((p) => p.id), ...(me.playerId ? [me.playerId] : [])]);
+  const month = todayIso().slice(0, 7);
+  const norm = (x: string) => x.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const words = norm(search).split(/\s+/).filter(Boolean);
+  const all = q.data ?? [];
+  const list = all.filter((m) => {
+    if (filter === 'live' && m.status !== 'LIVE') return false;
+    if (filter === 'mine' && !mine.has(m.playerA.id ?? '') && !mine.has(m.playerB.id ?? '')) return false;
+    if (filter === 'tournament' && m.kind !== 'TOURNAMENT') return false;
+    if (filter === 'month' && m.date.slice(0, 7) !== month) return false;
+    const text = norm(`${m.playerA.name} ${m.playerB.name} ${m.title ?? ''} ${m.kindLabel} ${m.court ?? ''}`);
+    return words.every((w) => text.includes(w));
+  });
+  const live = all.filter((m) => m.status === 'LIVE').length;
+  const finished = list.filter((m) => m.status === 'FINISHED' || m.status === 'ABANDONED');
   const groups: [string, MatchSummary[]][] = [
-    ['En cours', list.filter((m) => m.status === 'LIVE')],
+    ['En direct', list.filter((m) => m.status === 'LIVE')],
     ['À venir', list.filter((m) => m.status === 'SCHEDULED')],
-    ['Terminés', list.filter((m) => m.status === 'FINISHED' || m.status === 'ABANDONED')],
+    ['Terminés', finished.slice(0, more)],
+  ];
+  const filters: [Filter, string][] = [
+    ['all', 'Tous'],
+    ['live', live ? `En direct · ${live}` : 'En direct'],
+    ...(mine.size ? ([['mine', me.role === 'PARENT' ? 'Mes enfants' : 'Mes matchs']] as [Filter, string][]) : []),
+    ['tournament', 'Tournois'],
+    ['month', 'Ce mois'],
   ];
 
   return (
@@ -91,33 +128,60 @@ export function MatchesPage() {
         title="Matchs"
         subtitle="Découvrez les matchs du club en direct et leurs statistiques."
         action={
-          <div className="flex flex-wrap items-center gap-2">
-            <ViewToggle value={view} onChange={setView} />
-            {canManage && (
-              <Button variant="primary" onClick={() => setCreating(true)}>
-                + Nouveau match
-              </Button>
-            )}
-          </div>
+          canManage && (
+            <Button variant="primary" onClick={() => setCreating(true)}>
+              + Nouveau match
+            </Button>
+          )
         }
       />
-      <div className="mt-2">
+      <div className="mt-1 flex flex-col gap-2.5">
+        <label className="flex items-center gap-2 rounded-[22px] bg-fld px-4 py-2.5 focus-within:outline-2 focus-within:outline-pri">
+          <IconSearch size={16} />
+          <span className="sr-only">Rechercher</span>
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Rechercher un joueur, un tournoi…"
+            className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-mut"
+          />
+        </label>
+        <div className="-me-4 flex gap-1.5 overflow-x-auto pe-4 [scrollbar-width:none]" role="group" aria-label="Filtrer les matchs">
+          {filters.map(([v, l]) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={filter === v}
+              onClick={() => setFilter(v)}
+              className={`flex-none rounded-full px-3.5 py-2 text-sm font-medium ${filter === v ? 'bg-toggle text-bg' : 'bg-btn'}`}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="mt-1">
         <QueryState isPending={q.isPending} error={q.error} refetch={q.refetch}>
           {list.length ? (
             groups
               .filter(([, ms]) => ms.length)
               .map(([title, ms]) => (
-                <Section key={title} title={`${title} · ${ms.length}`}>
-                  <CardGrid list={view === 'list'}>
+                <Section key={title} title={title === 'Terminés' ? `Terminés · ${finished.length}` : title}>
+                  <div className="flex flex-col gap-2">
                     {ms.map((m) => (
                       <MatchCard key={m.id} m={m} />
                     ))}
-                  </CardGrid>
+                  </div>
+                  {title === 'Terminés' && finished.length > more && (
+                    <div className="mt-3 flex justify-center">
+                      <Button onClick={() => setMore(more + 20)}>Voir plus</Button>
+                    </div>
+                  )}
                 </Section>
               ))
           ) : (
             <div className="mt-5">
-              <EmptyState>Aucun match pour le moment.</EmptyState>
+              <EmptyState>{all.length ? 'Aucun match ne correspond.' : 'Aucun match pour le moment.'}</EmptyState>
             </div>
           )}
         </QueryState>
@@ -131,10 +195,59 @@ export function MatchesPage() {
   );
 }
 
-/** Création d'un match : joueurs (club ou adversaire extérieur), type, format. */
+const chip = (on: boolean) => `flex-none rounded-full px-3.5 py-2 text-sm font-medium ${on ? 'bg-toggle text-bg' : 'bg-btn'}`;
+
+/** Choix en pastilles (type, format). */
+function Chips<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-xs text-mut">{label}</span>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label={label}>
+        {options.map(([v, l]) => (
+          <button key={String(v)} type="button" aria-pressed={value === v} onClick={() => onChange(v)} className={chip(value === v)}>
+            {l}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+type CourtState = { label: string; tone: 'g' | 'r' | 's'; free: boolean };
+const STATE_LABEL: Record<SlotState, CourtState> = {
+  free: { label: 'Libre', tone: 'g', free: true },
+  short: { label: 'Libre', tone: 'g', free: true },
+  mine: { label: 'Déjà réservé', tone: 'r', free: false },
+  taken: { label: 'Pris', tone: 'r', free: false },
+  group: { label: 'Entraînement', tone: 'r', free: false },
+  maintenance: { label: 'Entretien', tone: 's', free: false },
+  unlit: { label: 'Pas d’éclairage', tone: 's', free: false },
+  closed: { label: 'Fermé', tone: 's', free: false },
+  past: { label: 'Passé', tone: 's', free: false },
+};
+
+/** État d'un terrain sur toute la durée choisie (demi-heures de la grille de réservation). */
+function courtState(grid: Grid | undefined, courtId: string, time: string, minutes: number): CourtState | null {
+  const row = grid?.slots.find((r) => r.courtId === courtId);
+  if (!row) return null;
+  const [h, mi] = time.split(':').map(Number);
+  const want = Array.from({ length: Math.max(1, minutes / 30) }, (_, k) => {
+    const t = h * 60 + mi + k * 30;
+    return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+  });
+  for (const t of want) {
+    const slot = row.times.find((x) => x.time === t);
+    if (!slot) return { label: 'Hors horaires', tone: 's', free: false };
+    if (slot.state !== 'free' && slot.state !== 'short') return STATE_LABEL[slot.state];
+  }
+  return STATE_LABEL.free;
+}
+
+/** Création d'un match en deux étapes : joueurs (club ou adversaire extérieur), puis format et terrain. */
 function CreateMatchModal({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const players = useQuery({ queryKey: ['match-players'], queryFn: () => api.get<{ id: string; name: string }[]>('/matches/players') });
+  const [step, setStep] = useState<1 | 2>(1);
   const [kind, setKind] = useState<'INTERNAL' | 'FRIENDLY' | 'TOURNAMENT'>('INTERNAL');
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(todayIso());
@@ -142,35 +255,39 @@ function CreateMatchModal({ onClose }: { onClose: () => void }) {
   // Direction et entraîneurs : terrain réservé, créneau visible dans le planning des terrains.
   const me = useMe();
   const canBook = me.role === 'ADMIN' || me.role === 'COACH';
-  const [book, setBook] = useState(false);
   const [courtId, setCourtId] = useState('');
   const [time, setTime] = useState('17:00');
   const [duration, setDuration] = useState(90);
-  const courts = useQuery({ queryKey: ['courts'], queryFn: () => api.get<Court[]>('/courts'), enabled: canBook && book });
-  const bookable = (courts.data ?? []).filter((c) => c.active && !c.maintenance);
-  const chosenCourt = courtId || bookable[0]?.id || '';
+  const grid = useQuery({
+    queryKey: ['reservations', 'grid', date],
+    queryFn: () => api.get<Grid>('/reservations/grid', { date }),
+    enabled: canBook && step === 2,
+  });
+  const courts = (grid.data?.courts ?? []).filter((c) => c.active);
   const [a, setA] = useState('');
   const [aName, setAName] = useState('');
   const [b, setB] = useState('');
   const [bName, setBName] = useState('');
-  const [setsToWin, setSetsToWin] = useState(2);
-  const [games, setGames] = useState(6);
+  const [format, setFormat] = useState('2x6');
   const [superTB, setSuperTB] = useState(false);
   const [noAd, setNoAd] = useState(false);
   const [tiebreak, setTiebreak] = useState(true);
+  const setsToWin = format === '3x6' ? 3 : 2;
+  const games = format === '2x4' ? 4 : 6;
   const list = players.data ?? [];
   // Chaque joueur : du club (liste) ou saisi à la main (« EXT », hors club)
   const aSel = a || list[0]?.id || 'EXT';
   const bSel = b || list.find((p) => p.id !== aSel)?.id || 'EXT';
   const side = (sel: string, name: string) => (sel === 'EXT' ? { name: name.trim() } : { id: sel });
+  const chosen = courtId ? courtState(grid.data, courtId, time, duration) : null;
   const create = useAction(
     () =>
       api.post<{ id: string }>('/matches', {
         kind,
         title: title.trim() || undefined,
         date,
-        court: book ? undefined : court.trim() || undefined,
-        ...(book && chosenCourt ? { courtId: chosenCourt, time, duration } : {}),
+        court: courtId ? undefined : court.trim() || undefined,
+        ...(courtId ? { courtId, time, duration } : {}),
         playerAId: side(aSel, aName).id,
         playerAName: side(aSel, aName).name,
         playerBId: side(bSel, bName).id,
@@ -181,107 +298,159 @@ function CreateMatchModal({ onClose }: { onClose: () => void }) {
         superTB,
         noAd,
       }),
-    { invalidate: [['matches']], success: 'Match créé.', onSuccess: (r) => navigate(`/matchs/${r.id}`) },
+    { invalidate: [['matches'], ['reservations']], success: 'Match créé.', onSuccess: (r) => navigate(`/matchs/${r.id}`) },
   );
   const ready = (aSel !== 'EXT' || aName.trim()) && (bSel !== 'EXT' || bName.trim()) && (aSel === 'EXT' || aSel !== bSel);
+  const steps = (
+    <div className="mb-1 text-[13px] text-mut">
+      <span className={step === 1 ? 'font-semibold text-pri' : ''}>1. Joueurs</span> › <span className={step === 2 ? 'font-semibold text-pri' : ''}>2. Format et terrain</span>
+    </div>
+  );
 
   return (
     <Modal
       open
-      size="lg"
       title="Nouveau match"
       onClose={onClose}
       footer={
-        <>
-          <Button onClick={onClose}>Annuler</Button>
-          <Button variant="primary" data-primary onClick={() => create.mutate()} disabled={!ready || create.isPending}>
-            Créer le match
-          </Button>
-        </>
+        step === 1 ? (
+          <>
+            <Button onClick={onClose}>Annuler</Button>
+            <Button variant="primary" data-primary onClick={() => setStep(2)} disabled={!ready}>
+              Suivant ›
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button onClick={() => setStep(1)}>‹ Retour</Button>
+            <Button variant="primary" data-primary onClick={() => create.mutate()} disabled={!ready || create.isPending || (chosen !== null && !chosen.free)}>
+              Créer le match
+            </Button>
+          </>
+        )
       }
     >
-      <div className="grid grid-cols-1 gap-3 min-[561px]:grid-cols-2">
-        <SelectField label="Type" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
-          <option value="INTERNAL">Match interne</option>
-          <option value="FRIENDLY">Match amical (adversaire extérieur)</option>
-          <option value="TOURNAMENT">Tournoi</option>
-        </SelectField>
-        <TextField label="Tournoi, tour (facultatif)" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder="ex. Open de Sayada U14 · quart" />
-        <SelectField label="Joueur A" value={aSel} onChange={(e) => setA(e.target.value)}>
-          {list.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-          <option value="EXT">Saisir un nom (hors club)…</option>
-        </SelectField>
-        <SelectField label="Joueur B" value={bSel} onChange={(e) => setB(e.target.value)}>
-          {list
-            .filter((p) => p.id !== aSel)
-            .map((p) => (
+      {steps}
+      {step === 1 ? (
+        <div className="flex flex-col gap-3">
+          <Chips
+            label="Type"
+            value={kind}
+            onChange={setKind}
+            options={[
+              ['INTERNAL', 'Interne'],
+              ['FRIENDLY', 'Amical'],
+              ['TOURNAMENT', 'Tournoi'],
+            ]}
+          />
+          {kind !== 'INTERNAL' && (
+            <TextField label={kind === 'TOURNAMENT' ? 'Tournoi, tour' : 'Titre (facultatif)'} value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder="ex. Open de Sayada U14 · quart" />
+          )}
+          <SelectField label="Joueur A" value={aSel} onChange={(e) => setA(e.target.value)}>
+            {list.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
               </option>
             ))}
-          <option value="EXT">Saisir un nom (hors club)…</option>
-        </SelectField>
-        {aSel === 'EXT' && (
-          <TextField label="Nom du joueur A" value={aName} maxLength={80} onChange={(e) => setAName(e.target.value)} placeholder="ex. Karim Jaziri (CT Monastir)" />
-        )}
-        {bSel === 'EXT' && (
-          <TextField label="Nom du joueur B" value={bName} maxLength={80} onChange={(e) => setBName(e.target.value)} placeholder="ex. Lina Haddad (ES Sahel)" />
-        )}
-        <TextField label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        {book ? (
-          <SelectField label="Terrain réservé" value={chosenCourt} onChange={(e) => setCourtId(e.target.value)}>
-            {bookable.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-                {c.lit ? ' ☀' : ''}
-              </option>
-            ))}
+            <option value="EXT">Joueur hors club…</option>
           </SelectField>
-        ) : (
-          <TextField label="Terrain (facultatif)" value={court} maxLength={40} onChange={(e) => setCourt(e.target.value)} placeholder="ex. Court 2" />
-        )}
-        {canBook && (
-          <label className="flex items-center gap-2 text-sm min-[561px]:col-span-2">
-            <input type="checkbox" checked={book} onChange={(e) => setBook(e.target.checked)} /> Réserver le terrain (créneau ajouté au planning des terrains)
-          </label>
-        )}
-        {book && (
-          <>
-            <TextField label="Heure de début" type="time" step={1800} value={time} onChange={(e) => setTime(e.target.value)} />
-            <SelectField label="Durée réservée" value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
-              {[60, 90, 120, 150, 180, 240].map((d) => (
-                <option key={d} value={d}>
-                  {d % 60 ? `${Math.floor(d / 60)} h 30` : `${d / 60} h`}
+          {aSel === 'EXT' && <TextField label="Nom et club du joueur A" value={aName} maxLength={80} onChange={(e) => setAName(e.target.value)} placeholder="ex. Karim Jaziri (CT Monastir)" />}
+          <SelectField label="Joueur B" value={bSel} onChange={(e) => setB(e.target.value)}>
+            {list
+              .filter((p) => p.id !== aSel)
+              .map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
                 </option>
               ))}
-            </SelectField>
-          </>
-        )}
-        <SelectField label="Sets gagnants" value={setsToWin} onChange={(e) => setSetsToWin(Number(e.target.value))}>
-          <option value={2}>2 sets gagnants</option>
-          <option value={3}>3 sets gagnants</option>
-        </SelectField>
-        <SelectField label="Jeux par set" value={games} onChange={(e) => setGames(Number(e.target.value))}>
-          <option value={6}>6 jeux</option>
-          <option value={4}>4 jeux (jeunes)</option>
-        </SelectField>
-        <SelectField label="Dernier set" value={superTB ? '1' : '0'} onChange={(e) => setSuperTB(e.target.value === '1')}>
-          <option value="0">Set normal</option>
-          <option value="1">Super tie-break à 10 points</option>
-        </SelectField>
-        <div className="flex flex-col justify-end gap-2 pb-1 text-sm">
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={tiebreak || superTB} disabled={superTB} onChange={(e) => setTiebreak(e.target.checked)} /> Tie-break à égalité de jeux
-          </label>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={noAd} onChange={(e) => setNoAd(e.target.checked)} /> Point décisif à 40-40
-          </label>
+            <option value="EXT">Joueur hors club…</option>
+          </SelectField>
+          {bSel === 'EXT' && <TextField label="Nom et club du joueur B" value={bName} maxLength={80} onChange={(e) => setBName(e.target.value)} placeholder="ex. Lina Haddad (ES Sahel)" />}
+          <div className="grid grid-cols-[1fr_120px] gap-2">
+            <TextField label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            {canBook && <TextField label="Heure" type="time" step={1800} value={time} onChange={(e) => setTime(e.target.value)} />}
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <Chips
+            label="Format"
+            value={format}
+            onChange={setFormat}
+            options={[
+              ['2x6', '2 sets de 6 jeux'],
+              ['2x4', '2 sets de 4 jeux'],
+              ['3x6', '3 sets de 6 jeux'],
+            ]}
+          />
+          <div className="flex flex-col gap-2 text-sm">
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={superTB} onChange={(e) => setSuperTB(e.target.checked)} /> Dernier set : super tie-break à 10 points
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={tiebreak || superTB} disabled={superTB} onChange={(e) => setTiebreak(e.target.checked)} /> Tie-break à égalité de jeux
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={noAd} onChange={(e) => setNoAd(e.target.checked)} /> Point décisif à 40-40
+            </label>
+          </div>
+          {canBook ? (
+            <>
+              <div className="flex items-end justify-between gap-2">
+                <span className="text-xs text-mut">Terrain · {fD(date, { weekday: 'short', day: 'numeric', month: 'short' })} à {time}</span>
+                <select aria-label="Durée réservée" value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="rounded-full bg-fld px-3 py-1.5 text-sm">
+                  {[60, 90, 120, 150, 180, 240].map((d) => (
+                    <option key={d} value={d}>
+                      {d % 60 ? `${Math.floor(d / 60)} h 30` : `${d / 60} h`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <QueryState isPending={grid.isPending} error={grid.error} refetch={grid.refetch}>
+                <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Terrain">
+                  {courts.map((c) => {
+                    const st = courtState(grid.data, c.id, time, duration);
+                    const on = courtId === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        disabled={!st?.free}
+                        onClick={() => setCourtId(on ? '' : c.id)}
+                        className={`flex flex-col items-start gap-1.5 rounded-[20px] border-[1.5px] px-3 py-2.5 text-start disabled:opacity-70 ${on ? 'border-sel bg-[color-mix(in_srgb,var(--sel)_9%,var(--card))]' : 'border-line'}`}
+                      >
+                        <b className="font-semibold">{c.name}</b>
+                        {st && <Pill tone={st.tone}>{st.label}</Pill>}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={!courtId}
+                    onClick={() => setCourtId('')}
+                    className={`flex flex-col items-start justify-center gap-1 rounded-[20px] border-[1.5px] px-3 py-2.5 text-start ${!courtId ? 'border-sel bg-[color-mix(in_srgb,var(--sel)_9%,var(--card))]' : 'border-line'}`}
+                  >
+                    <b className="font-semibold">Sans réservation</b>
+                    <span className="text-[12.5px] text-mut">Terrain noté à la main</span>
+                  </button>
+                </div>
+              </QueryState>
+              {courtId ? (
+                <span className="text-sm">
+                  Le terrain est réservé de {time} pour {duration % 60 ? `${Math.floor(duration / 60)} h 30` : `${duration / 60} h`} (créneau dans le planning des terrains).
+                </span>
+              ) : (
+                <TextField label="Terrain (facultatif)" value={court} maxLength={40} onChange={(e) => setCourt(e.target.value)} placeholder="ex. Court 2" />
+              )}
+            </>
+          ) : (
+            <TextField label="Terrain (facultatif)" value={court} maxLength={40} onChange={(e) => setCourt(e.target.value)} placeholder="ex. Court 2" />
+          )}
+        </div>
+      )}
     </Modal>
   );
 }

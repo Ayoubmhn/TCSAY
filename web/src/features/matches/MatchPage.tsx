@@ -1,37 +1,36 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { Button } from '../../components/ui/Button';
+import { Button, IconButton } from '../../components/ui/Button';
 import { Card, EmptyState } from '../../components/ui/Card';
 import { ConfirmModal } from '../../components/ui/ConfirmModal';
 import { QueryState } from '../../components/ui/Loading';
 import { Note } from '../../components/ui/Note';
+import { IconChevron, IconMore } from '../../components/ui/Icons';
 import { Pill, Pills } from '../../components/ui/Pill';
-import { Section } from '../../components/ui/Section';
 import { Segmented } from '../../components/ui/Segmented';
 import { api } from '../../lib/api';
 import { fD } from '../../lib/format';
 import { useAction } from '../../lib/useAction';
-import { LivePill } from './MatchesPage';
+import { LivePill, splitClub } from './MatchesPage';
 import { duration, first, type AnnotatedPoint, type MatchDetail, type PlayerStats, type PointKind, type Side } from './types';
 
 const SHOTS = ['Coup droit', 'Revers', 'Volée', 'Smash', 'Amorti', 'Lob', 'Passing'];
 
-/** Tableau de score : sets (avec tie-break), points du jeu, serveur. */
-function Board({ m }: { m: MatchDetail }) {
+/** Tableau de score : titres (Set 1, Set 2…, Jeu), nom entier et club, sets (avec tie-break), points du jeu, serveur. */
+function Board({ m, compact = false }: { m: MatchDetail; compact?: boolean }) {
   const s = m.state;
   const sets = s?.sets ?? [];
   const live = m.status === 'LIVE';
+  const cols = `14px minmax(0,1fr) repeat(${Math.max(1, sets.length)}, 34px) 56px`;
   const row = (i: Side) => {
-    const name = i === 0 ? m.playerA.name : m.playerB.name;
+    const { name, club } = splitClub(i === 0 ? m.playerA.name : m.playerB.name);
     return (
-      <div
-        className="grid items-center gap-1.5 border-t-[1.5px] border-line px-4 py-3 first:border-t-0"
-        style={{ gridTemplateColumns: `18px minmax(0,1fr) repeat(${Math.max(1, sets.length)}, 34px) 60px` }}
-      >
+      <div className={`grid items-center gap-1.5 border-t-[1.5px] border-line px-4 ${compact ? 'py-1.5' : 'py-2.5'}`} style={{ gridTemplateColumns: cols }}>
         <span>{live && s?.server === i && <span className="inline-block size-2.5 rounded-full border-2 border-ink bg-pg" title="Au service" />}</span>
-        <span className="truncate font-semibold">
+        <span className="min-w-0 font-semibold leading-tight">
           {name}
+          {club && <span className="ms-1.5 text-[12.5px] font-medium text-mut">{club}</span>}
           {m.winner === i && <span className="text-pri"> ✓</span>}
         </span>
         {sets.length ? (
@@ -44,28 +43,85 @@ function Board({ m }: { m: MatchDetail }) {
         ) : (
           <span className="text-center text-mut">–</span>
         )}
-        <span className="rounded-[14px] bg-fld py-1.5 text-center text-[19px] font-semibold tabular-nums">
-          {live ? s?.point[i] || ' ' : m.winner === i ? '✓' : ' '}
+        <span className={`rounded-[14px] bg-fld text-center font-semibold tabular-nums ${compact ? 'py-1 text-[17px]' : 'py-1.5 text-[19px]'}`}>
+          {live ? s?.point[i] || ' ' : m.winner === i ? '✓' : ' '}
         </span>
       </div>
     );
   };
   return (
-    <>
-      <div className="overflow-hidden rounded-[24px] border-[1.5px] border-line bg-card">
+    <div className="overflow-hidden rounded-[24px] border-[1.5px] border-line bg-card">
+      <div className="grid gap-1.5 px-4 pt-2 text-center text-[10.5px] text-mut" style={{ gridTemplateColumns: cols }}>
+        <span />
+        <span />
+        {(sets.length ? sets : [null]).map((_, k) => (
+          <span key={k}>Set {k + 1}</span>
+        ))}
+        <span>{live ? 'Jeu' : ''}</span>
+      </div>
+      <div className="[&>div:first-child]:border-t-0">
         {row(0)}
         {row(1)}
       </div>
-      <Pills className="mt-2.5">
-        {live ? <LivePill /> : m.status === 'FINISHED' ? <Pill tone="g">Terminé {m.score}</Pill> : m.status === 'ABANDONED' ? <Pill tone="s">Abandon</Pill> : <Pill tone="s">À venir</Pill>}
-        {live && s?.tiebreak && <Pill tone="s">{s.tiebreak === 'SUPER' ? 'Super tie-break (10 points)' : 'Tie-break'}</Pill>}
-        {live && s?.breakPoint && <Pill tone="r">Balle de break pour {first(s.server === 0 ? m.playerB.name : m.playerA.name)}</Pill>}
-        {live && s?.decisivePoint && <Pill tone="s">Point décisif</Pill>}
-        <Pill tone="s">{m.title ?? m.kindLabel}</Pill>
-        <Pill tone="b">{fD(m.date, { weekday: 'short', day: 'numeric', month: 'short' })}</Pill>
-        {m.court && <Pill tone="g">{m.court}</Pill>}
-      </Pills>
-    </>
+    </div>
+  );
+}
+
+/** Pastilles sous le score : état, tie-break, balle de break, tournoi, date, terrain. */
+function BoardPills({ m }: { m: MatchDetail }) {
+  const s = m.state;
+  const live = m.status === 'LIVE';
+  return (
+    <Pills className="mt-2.5">
+      {live ? <LivePill /> : m.status === 'FINISHED' ? <Pill tone="g">Terminé {m.score}</Pill> : m.status === 'ABANDONED' ? <Pill tone="s">Abandon</Pill> : <Pill tone="s">À venir</Pill>}
+      {live && s?.tiebreak && <Pill tone="s">{s.tiebreak === 'SUPER' ? 'Super tie-break (10 points)' : 'Tie-break'}</Pill>}
+      {live && s?.breakPoint && <Pill tone="r">Balle de break pour {first(s.server === 0 ? m.playerB.name : m.playerA.name)}</Pill>}
+      {live && s?.decisivePoint && <Pill tone="s">Point décisif</Pill>}
+      <Pill tone="s">{m.title ?? m.kindLabel}</Pill>
+      <Pill tone="b">{fD(m.date, { weekday: 'short', day: 'numeric', month: 'short' })}</Pill>
+      {m.court && <Pill tone="g">{m.court}</Pill>}
+    </Pills>
+  );
+}
+
+/** Texte d'un point : « Ace », « Coup gagnant en revers », « Faute directe de Lina »… */
+function pointText(m: MatchDetail, p: AnnotatedPoint): string {
+  const loser = first((p.winner === 0 ? m.playerB : m.playerA).name);
+  const shot = p.shot ? ` en ${p.shot.toLowerCase()}` : '';
+  switch (p.kind) {
+    case 'ACE':
+      return 'Ace';
+    case 'DF':
+      return `Double faute de ${loser}`;
+    case 'WINNER':
+      return `Coup gagnant${shot}`;
+    case 'UNFORCED':
+      return `Faute directe de ${loser}`;
+    case 'FORCED':
+      return `Faute provoquée de ${loser}`;
+    default:
+      return 'Point';
+  }
+}
+
+/** Derniers points (le plus récent en haut) : suivi du match en direct par les familles. */
+function LastPoints({ m, count = 5 }: { m: MatchDetail; count?: number }) {
+  const pts = m.points.slice(-count).reverse();
+  if (!pts.length) return null;
+  return (
+    <Card className="gap-0">
+      <span className="mb-1 text-[13px] font-semibold text-mut">Derniers points</span>
+      {pts.map((p) => (
+        <div key={p.seq} className="flex justify-between gap-3 border-t-[1.5px] border-line py-1.5 text-sm">
+          <span>
+            <b className="font-semibold">{first((p.winner === 0 ? m.playerA : m.playerB).name)}</b> · {pointText(m, p)}
+          </span>
+          <span className="whitespace-nowrap text-mut">
+            Set {p.set + 1} · {p.game}
+          </span>
+        </div>
+      ))}
+    </Card>
   );
 }
 
@@ -75,8 +131,9 @@ function Board({ m }: { m: MatchDetail }) {
  * - sous chaque joueur : Coup gagnant (point pour lui), Faute provoquée et Faute directe (point pour l'adversaire,
  *   faute comptée au joueur qui l'a commise) ; « Point » sans détail en dessous.
  */
-function ScorePad({ m }: { m: MatchDetail }) {
+function ScorePad({ m, onExit }: { m: MatchDetail; onExit?: () => void }) {
   const [stage, setStage] = useState<1 | 2>(1);
+  const [menu, setMenu] = useState(false);
   const [shot, setShot] = useState('');
   const [abandon, setAbandon] = useState(false);
   const inv = [['match', m.id], ['matches']];
@@ -88,6 +145,7 @@ function ScorePad({ m }: { m: MatchDetail }) {
       onSuccess: () => {
         setStage(1);
         setShot('');
+        navigator.vibrate?.(15);
       },
     },
   );
@@ -104,6 +162,7 @@ function ScorePad({ m }: { m: MatchDetail }) {
       <div className="flex items-center justify-center gap-1.5 py-1 text-center font-semibold">
         {server === i && <span className="inline-block size-2.5 rounded-full border-2 border-ink bg-pg" title="Au service" />}
         <span className="truncate">{name(i)}</span>
+        {server === i && <span className="text-[12.5px] font-medium text-mut">sert · {stage === 1 ? '1re' : '2e'} balle</span>}
       </div>
       {server === i ? (
         <div className="grid grid-cols-2 gap-2">
@@ -120,9 +179,7 @@ function ScorePad({ m }: { m: MatchDetail }) {
             </button>
           )}
         </div>
-      ) : (
-        <div className="grid min-h-[54px] place-items-center rounded-[18px] bg-fld px-2 text-center text-[12px] text-mut">Retour</div>
-      )}
+      ) : null}
       <button type="button" className={`${btn} bg-pri text-white`} disabled={busy} onClick={() => send.mutate({ winner: i, kind: 'WINNER' })}>
         Coup gagnant
       </button>
@@ -135,42 +192,50 @@ function ScorePad({ m }: { m: MatchDetail }) {
         </button>
       </div>
       <button type="button" className={`${btn} min-h-[44px] bg-fld text-[13px] font-medium`} disabled={busy} onClick={() => send.mutate({ winner: i, kind: 'NONE' })}>
-        Point (sans détail)
+        Point
       </button>
     </div>
   );
 
   return (
-    <Card>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3>
-          Service : {name(server)} · {stage === 1 ? '1re balle' : '2e balle'}
-        </h3>
-        {stage === 2 && (
-          <button type="button" className="text-sm font-medium text-pri hover:underline" onClick={() => setStage(1)}>
-            Annuler la faute
-          </button>
-        )}
-      </div>
-      <div className="grid grid-cols-2 gap-2">
+    <div className="flex flex-col gap-3">
+      {stage === 2 && (
+        <button type="button" className="self-end text-sm font-medium text-pri hover:underline" onClick={() => setStage(1)}>
+          Annuler la faute
+        </button>
+      )}
+      <div className="grid grid-cols-2 items-start gap-2">
         {column(0)}
         {column(1)}
       </div>
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Coup joué (facultatif)">
-        <span className="self-center text-xs text-mut">Coup (facultatif) :</span>
+      <div className="-me-4 flex gap-1.5 overflow-x-auto pe-4 [scrollbar-width:none]" role="group" aria-label="Coup joué (facultatif)">
         {SHOTS.map((x) => (
-          <button key={x} type="button" aria-pressed={shot === x} onClick={() => setShot(shot === x ? '' : x)} className={`rounded-full px-3 py-1.5 text-[13px] ${shot === x ? 'bg-sel text-white' : 'bg-fld'}`}>
+          <button key={x} type="button" aria-pressed={shot === x} onClick={() => setShot(shot === x ? '' : x)} className={`flex-none rounded-full px-3 py-1.5 text-[13px] ${shot === x ? 'bg-sel text-white' : 'bg-btn'}`}>
             {x}
           </button>
         ))}
       </div>
-      <div className="flex flex-wrap justify-between gap-2">
-        <Button disabled={busy || !m.points.length} onClick={() => undo.mutate()}>
-          ↶ Annuler le dernier point
+      <div className="sticky bottom-0 -mx-1 flex gap-2 bg-bg px-1 pt-2 pb-[calc(10px+env(safe-area-inset-bottom,0px))]">
+        <Button className="flex-1" disabled={busy || !m.points.length} onClick={() => undo.mutate()}>
+          ↶ Annuler le point
         </Button>
-        <Button variant="danger" onClick={() => setAbandon(true)}>
-          Arrêter le match (abandon)
-        </Button>
+        <div className="relative">
+          <IconButton aria-label="Plus d’actions" className="h-[46px] w-[46px] rounded-full" onClick={() => setMenu(!menu)} aria-expanded={menu}>
+            <IconMore />
+          </IconButton>
+          {menu && (
+            <div role="menu" className="absolute end-0 bottom-[calc(100%+8px)] z-10 w-56 rounded-[22px] border-[1.5px] border-line bg-card p-1.5">
+              {onExit && (
+                <button type="button" role="menuitem" className="w-full rounded-[16px] px-3 py-2.5 text-start text-sm font-medium hover:bg-btn" onClick={() => { setMenu(false); onExit(); }}>
+                  Statistiques et détails
+                </button>
+              )}
+              <button type="button" role="menuitem" className="w-full rounded-[16px] px-3 py-2.5 text-start text-sm font-medium text-[#e5484d] hover:bg-btn" onClick={() => { setMenu(false); setAbandon(true); }}>
+                Arrêter le match (abandon)
+              </button>
+            </div>
+          )}
+        </div>
       </div>
       <ConfirmModal
         open={abandon}
@@ -182,7 +247,45 @@ function ScorePad({ m }: { m: MatchDetail }) {
         onConfirm={(reason) => stop.mutate(reason)}
         onClose={() => setAbandon(false)}
       />
-    </Card>
+    </div>
+  );
+}
+
+/**
+ * Saisie plein écran (téléphone) : plus de barre du bas, score fixé en haut, boutons sur un écran, écran gardé allumé
+ * (Wake Lock du navigateur, si disponible).
+ */
+function FullScreenScoring({ m, onExit }: { m: MatchDetail; onExit: () => void }) {
+  useEffect(() => {
+    let lock: { release: () => Promise<void> } | null = null;
+    const wl = (navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } }).wakeLock;
+    const ask = () => wl?.request('screen').then((l) => (lock = l)).catch(() => undefined);
+    ask();
+    const again = () => document.visibilityState === 'visible' && ask();
+    document.addEventListener('visibilitychange', again);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('visibilitychange', again);
+      document.body.style.overflow = prev;
+      lock?.release().catch(() => undefined);
+    };
+  }, []);
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Saisie des points" className="fixed inset-0 z-50 overflow-y-auto bg-bg">
+      <div className="mx-auto flex min-h-full max-w-[640px] flex-col px-4 pt-[calc(10px+env(safe-area-inset-top,0px))]">
+        <div className="sticky top-0 z-10 -mx-4 bg-bg px-4 pt-1 pb-2.5">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <button type="button" onClick={onExit} className="text-sm font-medium text-mut hover:underline">
+              ‹ Quitter la saisie
+            </button>
+            <LivePill />
+          </div>
+          <Board m={m} compact />
+        </div>
+        <ScorePad m={m} onExit={onExit} />
+      </div>
+    </div>
   );
 }
 
@@ -235,6 +338,10 @@ function StatsBlock({ m }: { m: MatchDetail }) {
       <span>{first(m.playerB.name)}</span>
     </div>
   );
+  const na = first(m.playerA.name);
+  const nb = first(m.playerB.name);
+  const brief = (n: string, x: PlayerStats) =>
+    `${n} : ${x.winners} coup${x.winners > 1 ? 's' : ''} gagnant${x.winners > 1 ? 's' : ''}, ${pct(x.firstServeIn)} % de 1res balles, ${x.breakPointsWon[0]}/${x.breakPointsWon[1]} balle${x.breakPointsWon[1] > 1 ? 's' : ''} de break.`;
   return (
     <>
       <Segmented
@@ -243,42 +350,53 @@ function StatsBlock({ m }: { m: MatchDetail }) {
         onChange={setSet}
         options={[{ value: 'ALL', label: 'Match' }, ...m.stats.sets.map((s) => ({ value: String(s.set), label: `${s.set + 1}${s.set ? 'e' : 'er'} set` }))]}
       />
-      <Section title="Service">
-        <Card className="gap-0">
-          {legend}
-          <StatRow label="Aces" a={A.aces} b={B.aces} />
-          <StatRow label="Doubles fautes" a={A.doubleFaults} b={B.doubleFaults} />
-          <StatRow label="% 1re balle" a={A.firstServeIn} b={B.firstServeIn} mode="pct" />
-          <StatRow label="Pts gagnés sur 1re balle" a={A.firstServeWon} b={B.firstServeWon} mode="pct" />
-          <StatRow label="Pts gagnés sur 2e balle" a={A.secondServeWon} b={B.secondServeWon} mode="pct" />
-          <StatRow label="Balles de break sauvées" a={A.breakPointsSaved} b={B.breakPointsSaved} mode="ratio" />
-        </Card>
-      </Section>
-      <Section title="Retour">
-        <Card className="gap-0">
-          {legend}
-          <StatRow label="Pts gagnés en retour de 1re" a={A.returnFirstWon} b={B.returnFirstWon} mode="pct" />
-          <StatRow label="Pts gagnés en retour de 2e" a={A.returnSecondWon} b={B.returnSecondWon} mode="pct" />
-          <StatRow label="Balles de break converties" a={A.breakPointsWon} b={B.breakPointsWon} mode="ratio" />
-        </Card>
-      </Section>
-      <Section title="Points">
-        <Card className="gap-0">
-          {legend}
-          <StatRow label="Points gagnés" a={A.pointsWon} b={B.pointsWon} />
-          <StatRow label="Coups gagnants (aces compris)" a={A.winners} b={B.winners} />
-          <StatRow label="Fautes directes" a={A.unforcedErrors} b={B.unforcedErrors} />
-          <StatRow label="Fautes provoquées" a={A.forcedErrors ?? 0} b={B.forcedErrors ?? 0} />
-          <StatRow label="Plus longue série" a={A.longestStreak} b={B.longestStreak} />
-        </Card>
-      </Section>
+      <Card className="mt-3 gap-1">
+        <span className="text-[13px] font-semibold text-mut">En bref</span>
+        <span className="text-[14.5px]">{brief(na, A)}</span>
+        <span className="text-[14.5px]">{brief(nb, B)}</span>
+      </Card>
+      <Fold title="Service" open>
+        {legend}
+        <StatRow label="Aces" a={A.aces} b={B.aces} />
+        <StatRow label="Doubles fautes" a={A.doubleFaults} b={B.doubleFaults} />
+        <StatRow label="% 1re balle" a={A.firstServeIn} b={B.firstServeIn} mode="pct" />
+        <StatRow label="Pts gagnés sur 1re balle" a={A.firstServeWon} b={B.firstServeWon} mode="pct" />
+        <StatRow label="Pts gagnés sur 2e balle" a={A.secondServeWon} b={B.secondServeWon} mode="pct" />
+        <StatRow label="Balles de break sauvées" a={A.breakPointsSaved} b={B.breakPointsSaved} mode="ratio" />
+      </Fold>
+      <Fold title="Retour">
+        {legend}
+        <StatRow label="Pts gagnés en retour de 1re" a={A.returnFirstWon} b={B.returnFirstWon} mode="pct" />
+        <StatRow label="Pts gagnés en retour de 2e" a={A.returnSecondWon} b={B.returnSecondWon} mode="pct" />
+        <StatRow label="Balles de break converties" a={A.breakPointsWon} b={B.breakPointsWon} mode="ratio" />
+      </Fold>
+      <Fold title="Points">
+        {legend}
+        <StatRow label="Points gagnés" a={A.pointsWon} b={B.pointsWon} />
+        <StatRow label="Coups gagnants (aces compris)" a={A.winners} b={B.winners} />
+        <StatRow label="Fautes directes" a={A.unforcedErrors} b={B.unforcedErrors} />
+        <StatRow label="Fautes provoquées" a={A.forcedErrors ?? 0} b={B.forcedErrors ?? 0} />
+        <StatRow label="Plus longue série" a={A.longestStreak} b={B.longestStreak} />
+      </Fold>
       {m.timing && <Timing m={m} set={set} />}
-      <Section title="Élan du match">
-        <Card>
-          <Momentum points={set === 'ALL' ? m.points : m.points.filter((p) => String(p.set) === set)} a={first(m.playerA.name)} b={first(m.playerB.name)} />
-        </Card>
-      </Section>
+      <Fold title="Élan du match">
+        <Momentum points={set === 'ALL' ? m.points : m.points.filter((p) => String(p.set) === set)} a={na} b={nb} />
+      </Fold>
     </>
+  );
+}
+
+/** Bloc de statistiques repliable (fermé par défaut, sauf « Service »). */
+function Fold({ title, open = false, children }: { title: string; open?: boolean; children: React.ReactNode }) {
+  const [on, setOn] = useState(open);
+  return (
+    <Card className="mt-2.5 gap-0 py-0">
+      <button type="button" aria-expanded={on} onClick={() => setOn(!on)} className="flex w-full items-center justify-between py-3.5 text-start text-[16px] font-medium">
+        {title}
+        <IconChevron size={16} open={on} className="text-mut" />
+      </button>
+      {on && <div className="pb-3">{children}</div>}
+    </Card>
   );
 }
 
@@ -295,15 +413,15 @@ function Timing({ m, set }: { m: MatchDetail; set: string }) {
     </div>
   );
   return (
-    <Section title="Durée">
-      <Card className="gap-0">
+    <Fold title="Durée">
+      <div>
         {one ? row(`Durée du ${setLabel(one.set)}`, duration(one.seconds)) : row(m.status === 'LIVE' ? 'Durée (en cours)' : 'Durée du match', duration(t.match))}
         {!one && t.sets.map((s) => <div key={s.set}>{row(setLabel(s.set), duration(s.seconds))}</div>)}
         {t.averagePoint !== null && row('Temps moyen par point', duration(t.averagePoint))}
         {longest && row('Point le plus long', `${duration(longest.seconds)} · ${setLabel(longest.set)}, ${longest.game}`)}
-      </Card>
+      </div>
       <p className="mt-2 text-xs text-mut">Mesuré entre deux points saisis (pauses de plus de 15 min exclues) : précis si la saisie se fait en direct.</p>
-    </Section>
+    </Fold>
   );
 }
 
@@ -389,6 +507,17 @@ export function MatchPage() {
   });
   const [tab, setTab] = useState<'score' | 'stats' | 'pbp'>('score');
   const m = q.data;
+  // Saisie plein écran : ouverte d'office pour celui qui saisit un match en direct (une fois), ou avec le bouton.
+  const [full, setFull] = useState(false);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (m && !opened.current && m.status === 'LIVE' && m.canScore) {
+      opened.current = true;
+      setFull(true);
+    }
+  }, [m]);
+  // Match jamais clôturé (plus de 6 h sans fin) : pas de durée absurde « en cours depuis 1113 h ».
+  const stale = m?.status === 'LIVE' && (m.timing?.match ?? 0) > 6 * 3600;
   const start = useAction((firstServer: Side) => api.post(`/matches/${id}/start`, { firstServer }), {
     invalidate: [['match', id], ['matches']],
     success: 'Match lancé : parents prévenus.',
@@ -408,11 +537,13 @@ export function MatchPage() {
               </h1>
               <span className="text-[13px] text-mut">
                 {m.referee ? `Arbitre : ${m.referee.name}` : `Saisie : ${m.scorer}`}
-                {m.timing && ` · ${m.status === 'LIVE' ? 'en cours depuis' : 'durée'} ${duration(m.timing.match)}`}
+                {m.timing && !stale && ` · ${m.status === 'LIVE' ? 'en cours depuis' : 'durée'} ${duration(m.timing.match)}`}
+                {stale && ` · commencé le ${fD(m.date, { day: 'numeric', month: 'short' })}, jamais clôturé`}
               </span>
             </div>
             <div className="mt-3">
               <Board m={m} />
+              <BoardPills m={m} />
             </div>
             {m.hidden && (
               <div className="mt-3">
@@ -429,7 +560,7 @@ export function MatchPage() {
                 value={tab}
                 onChange={setTab}
                 options={[
-                  { value: 'score', label: m.canScore && m.status === 'LIVE' ? 'Saisie' : 'Score' },
+                  { value: 'score', label: 'Score' },
                   { value: 'stats', label: 'Stats' },
                   { value: 'pbp', label: 'Point par point' },
                 ]}
@@ -457,7 +588,14 @@ export function MatchPage() {
                     )}
                   </Card>
                 ) : m.status === 'LIVE' && m.canScore ? (
-                  <ScorePad m={m} />
+                  <div className="flex flex-col gap-3">
+                    <Button variant="primary" className="self-start" onClick={() => setFull(true)}>
+                      Saisir les points (plein écran)
+                    </Button>
+                    <LastPoints m={m} />
+                  </div>
+                ) : m.status === 'LIVE' && !m.hidden ? (
+                  <LastPoints m={m} />
                 ) : (
                   <Card>
                     <h3>
@@ -479,6 +617,7 @@ export function MatchPage() {
               {tab === 'stats' && <StatsBlock m={m} />}
               {tab === 'pbp' && <PointByPoint m={m} />}
             </div>
+            {full && m.status === 'LIVE' && m.canScore && <FullScreenScoring m={m} onExit={() => setFull(false)} />}
           </>
         )}
       </QueryState>

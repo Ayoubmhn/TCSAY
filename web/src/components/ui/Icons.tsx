@@ -370,3 +370,11 @@ export const IconMore = (p: IconProps) => (
     <circle cx="12" cy="19" r="1.4" fill="currentColor" />
   </Svg>
 );
+
+/** Loupe : recherche. */
+export const IconSearch = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-3.5-3.5" />
+  </Svg>
+);

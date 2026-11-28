@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useAuth, useMe } from '../../auth/AuthContext';
 import { KidSelect } from '../../components/KidSelect';
@@ -12,6 +12,7 @@ import { QueryState } from '../../components/ui/Loading';
 import { Modal } from '../../components/ui/Modal';
 import { Note } from '../../components/ui/Note';
 import { PageHeader } from '../../components/ui/PageHeader';
+import { IconChevron, IconPrinter } from '../../components/ui/Icons';
 import { Pill, Pills } from '../../components/ui/Pill';
 import { Section } from '../../components/ui/Section';
 import { Segmented } from '../../components/ui/Segmented';
@@ -160,14 +161,17 @@ function RefereeModal({ tournamentId, match, onClose }: { tournamentId: string; 
   );
 }
 
-function MatchBox({ m, all, manage, onResult, onReferee }: { m: TMatch; all: TMatch[]; manage: boolean; onResult: (m: TMatch) => void; onReferee: (m: TMatch) => void }) {
+function MatchBox({ m, all, manage, onResult, onReferee, seeds }: { m: TMatch; all: TMatch[]; manage: boolean; onResult: (m: TMatch) => void; onReferee: (m: TMatch) => void; seeds?: Map<string, number> }) {
   const row = (side: 0 | 1) => {
     const p = side ? m.playerB : m.playerA;
     const name = p.name.startsWith('À déterminer') ? (feederName(all, m, side) ?? p.name) : p.name;
     const won = m.winner === side;
     return (
       <div className={`flex items-center justify-between gap-2 px-3.5 py-2 ${side ? 'border-t-[1.5px] border-line' : ''}`}>
-        <span className={`truncate ${won ? 'font-semibold' : ''} ${p.name.startsWith('À déterminer') ? 'text-mut' : ''}`}>{name}</span>
+        <span className={`truncate ${won ? 'font-semibold' : ''} ${p.name.startsWith('À déterminer') ? 'text-mut' : ''}`}>
+          {seeds?.get(p.name) && <span className="me-1 text-xs font-medium text-mut">[{seeds.get(p.name)}]</span>}
+          {name}
+        </span>
         {won && <span className="text-pri">✓</span>}
       </div>
     );
@@ -178,10 +182,10 @@ function MatchBox({ m, all, manage, onResult, onReferee }: { m: TMatch; all: TMa
       {row(1)}
       <div className="flex flex-wrap items-center justify-between gap-1.5 bg-fld px-3.5 py-1.5 text-xs text-mut">
         <span>
-          {m.score ?? (m.scheduledAt ? `${day(m.scheduledAt)} ${time(m.scheduledAt)}${m.court ? ` · ${m.court}` : ''}` : 'Horaire à fixer')}
+          {m.score ? `${m.score}${m.court ? ` · ${m.court}` : ''}` : m.scheduledAt ? `${day(m.scheduledAt)} ${time(m.scheduledAt)}${m.court ? ` · ${m.court}` : ''}` : 'Horaire à fixer'}
         </span>
         <span className="flex flex-wrap items-center gap-1.5">
-          {m.status === 'LIVE' && <Pill tone="r">En direct</Pill>}
+          {m.status === 'LIVE' && <span className="font-semibold text-[#d33]">● En direct</span>}
           {m.resultHidden && m.status !== 'SCHEDULED' && <span>Résultat non public</span>}
           {m.referee?.name && <span title="Arbitre">Arbitre : {m.referee.name}</span>}
           {manage && m.status === 'SCHEDULED' && (
@@ -190,8 +194,8 @@ function MatchBox({ m, all, manage, onResult, onReferee }: { m: TMatch; all: TMa
             </button>
           )}
           {m.ready && (
-            <Link to={`/matchs/${m.id}`} className="font-medium text-pri hover:underline">
-              Match
+            <Link to={`/matchs/${m.id}`} className="font-semibold text-pri hover:underline">
+              Voir ›
             </Link>
           )}
           {manage && m.ready && m.status !== 'FINISHED' && (
@@ -249,6 +253,118 @@ function Slots({ t }: { t: TournamentDetail }) {
   );
 }
 
+/** Tableau à élimination directe : colonnes sur ordinateur ; sur téléphone, un tour par écran, à faire glisser du doigt. */
+function Bracket({ rounds }: { rounds: { label: string; boxes: React.ReactNode[]; open: boolean }[] }) {
+  // Ouvre sur le tour en cours : le premier qui a encore un match à jouer.
+  const [r, setR] = useState(() => Math.max(0, rounds.findIndex((x) => x.open)));
+  const start = useRef<number | null>(null);
+  const go = (n: number) => setR(Math.max(0, Math.min(rounds.length - 1, n)));
+  const cur = rounds[r];
+  return (
+    <>
+      <div className="mt-5 hidden auto-cols-[minmax(220px,1fr)] grid-flow-col gap-4 overflow-x-auto pb-2 min-[761px]:grid">
+        {rounds.map((x, k) => (
+          <div key={k} className="flex flex-col justify-around gap-3">
+            <h3 className="text-[13px] font-semibold text-mut">{x.label}</h3>
+            {x.boxes}
+          </div>
+        ))}
+      </div>
+      <div
+        className="mt-4 min-[761px]:hidden"
+        onTouchStart={(e) => (start.current = e.touches[0].clientX)}
+        onTouchEnd={(e) => {
+          if (start.current === null) return;
+          const dx = e.changedTouches[0].clientX - start.current;
+          if (Math.abs(dx) > 50) go(r + (dx < 0 ? 1 : -1));
+          start.current = null;
+        }}
+      >
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <h2 className="text-[18px] font-medium">{cur?.label}</h2>
+          <div className="flex items-center gap-1.5 text-[13px] text-mut">
+            <button type="button" aria-label="Tour précédent" disabled={r === 0} onClick={() => go(r - 1)} className="rounded-full px-2 py-1 disabled:opacity-30">
+              ‹ {rounds[r - 1]?.label ?? ''}
+            </button>
+            {rounds.map((_, k) => (
+              <i key={k} className={`size-[7px] rounded-full ${k === r ? 'bg-pri' : 'bg-line'}`} aria-hidden="true" />
+            ))}
+            <button type="button" aria-label="Tour suivant" disabled={r === rounds.length - 1} onClick={() => go(r + 1)} className="rounded-full px-2 py-1 disabled:opacity-30">
+              {rounds[r + 1]?.label ?? ''} ›
+            </button>
+          </div>
+        </div>
+        <div className="flex flex-col gap-2.5">{cur?.boxes}</div>
+        {r < rounds.length - 1 && <p className="mt-3 text-center text-[12.5px] text-mut">Glissez vers la gauche pour le tour suivant</p>}
+      </div>
+    </>
+  );
+}
+
+/** Programme du jour : matchs par heure, terrain et état ; un jour à la fois ; imprimable pour le tableau d'affichage. */
+function DayProgram({ t, matches }: { t: TournamentDetail; matches: TMatch[] }) {
+  const days = [...new Set(matches.map((m) => m.scheduledAt!.slice(0, 10)))];
+  const today = new Date().toISOString().slice(0, 10);
+  const [d, setD] = useState(days.includes(today) ? today : days[0]);
+  const list = matches.filter((m) => m.scheduledAt!.slice(0, 10) === d);
+  const hours = [...new Set(list.map((m) => time(m.scheduledAt)))];
+  const label = (m: TMatch, side: 0 | 1) => {
+    const p = side ? m.playerB : m.playerA;
+    return p.name.startsWith('À déterminer') ? (feederName(t.matches, m, side) ?? p.name) : p.name;
+  };
+  const state = (m: TMatch) =>
+    m.status === 'LIVE' ? (
+      <span className="font-semibold text-[#d33]">● En direct{m.score && !m.resultHidden ? ` ${m.score}` : ''}</span>
+    ) : m.status === 'FINISHED' ? (
+      <span className="text-mut">{m.resultHidden ? 'Terminé' : `Terminé ${m.score ?? ''}`}</span>
+    ) : m.status === 'ABANDONED' ? (
+      <span className="text-[#b3541e]">Abandon</span>
+    ) : (
+      <span className="text-mut">À venir{m.referee?.name ? ` · arbitre ${m.referee.name}` : ''}</span>
+    );
+  return (
+    <>
+      <div className="no-print mt-3 flex flex-wrap items-center gap-1.5">
+        {days.map((x) => (
+          <button key={x} type="button" aria-pressed={x === d} onClick={() => setD(x)} className={`rounded-full px-3.5 py-2 text-sm font-medium ${x === d ? 'bg-toggle text-bg' : 'bg-btn'}`}>
+            {fD(x, { weekday: 'short', day: 'numeric' })}
+          </button>
+        ))}
+        <Button className="ms-auto" onClick={() => window.print()}>
+          <IconPrinter size={16} /> Imprimer
+        </Button>
+      </div>
+      <h2 className="mt-3 hidden text-[20px] font-semibold print:block">
+        {t.name} · {fD(d, { weekday: 'long', day: 'numeric', month: 'long' })}
+      </h2>
+      {hours.map((h) => (
+        <div key={h} className="mt-4">
+          <h3 className="mb-2 text-[18px] font-medium">{h}</h3>
+          <div className="flex flex-col gap-2">
+            {list
+              .filter((m) => time(m.scheduledAt) === h)
+              .map((m) => (
+                <Link key={m.id} to={m.ready ? `/matchs/${m.id}` : '#'} className="block rounded-[22px] border-[1.5px] border-line bg-card px-4 py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <b className="font-semibold">{m.roundLabel === 'Finale' && !m.ready ? 'Finale' : `${label(m, 0)} – ${label(m, 1)}`}</b>
+                    {m.court && (
+                      <span className="flex-none whitespace-nowrap">
+                        <Pill tone="g">{m.court}</Pill>
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1 text-[13.5px]">
+                    {m.roundLabel} · {state(m)}
+                  </div>
+                </Link>
+              ))}
+          </div>
+        </div>
+      ))}
+    </>
+  );
+}
+
 function PaidPill({ e }: { e: TEntry }) {
   return e.paid ? <Pill tone="g">Inscription payée</Pill> : <Pill tone="r">Inscription à payer</Pill>;
 }
@@ -266,6 +382,7 @@ export function TournamentPage() {
     if (t && t.status !== 'REGISTRATION' && t.status !== 'DRAFT') setTab((x) => (x === 'entries' ? 'board' : x));
   }, [t?.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const [editing, setEditing] = useState(false);
+  const [details, setDetails] = useState(false);
   const [result, setResult] = useState<TMatch>();
   const [refereeOf, setRefereeOf] = useState<TMatch>();
   const [cancelling, setCancelling] = useState(false);
@@ -302,32 +419,38 @@ export function TournamentPage() {
   const tabs = [
     { value: 'entries' as const, label: `Inscrits · ${confirmed.length}` },
     { value: 'board' as const, label: t.format === 'KNOCKOUT' ? 'Tableau' : 'Classement' },
-    { value: 'schedule' as const, label: 'Planning' },
+    { value: 'schedule' as const, label: 'Programme du jour' },
     ...(manage ? [{ value: 'conflicts' as const, label: 'Entraînements touchés' }] : []),
   ];
   const byRound = Array.from({ length: t.rounds }, (_, r) => t.matches.filter((m) => m.round === r + 1));
+  const seeds = new Map(confirmed.filter((e) => e.seed).map((e) => [e.name, e.seed!]));
+  const dates = t.startDate === t.endDate ? fD(t.startDate, { weekday: 'short', day: 'numeric', month: 'short' }) : `${fD(t.startDate, { day: 'numeric', month: 'short' })} – ${fD(t.endDate, { day: 'numeric', month: 'short' })}`;
+  const summary = `${dates} · ${t.courts.map((c) => c.name).join(', ')} · ${t.dayStart}–${t.dayEnd} · ${t.setsToWin} set${t.setsToWin > 1 ? 's' : ''} de ${t.games} jeux${t.superTB ? ', super tie-break' : ''}`;
   const scheduled = [...t.matches].filter((m) => m.scheduledAt).sort((a, b) => (a.scheduledAt! < b.scheduledAt! ? -1 : 1));
 
   return (
     <>
-      <PageHeader
-        title={t.name}
-        subtitle={`${t.kindLabel} · ${t.format === 'KNOCKOUT' ? 'élimination directe' : 'championnat'} · ${t.setsToWin} set${t.setsToWin > 1 ? 's' : ''} gagnant${t.setsToWin > 1 ? 's' : ''} de ${t.games} jeux${t.superTB ? ', super tie-break' : ''}`}
-        action={<Pill tone={STATUS[t.status].tone}>{STATUS[t.status].label}</Pill>}
-      />
-      <Pills className="mt-3">
-        <Pill tone="b">{t.startDate === t.endDate ? fD(t.startDate, { weekday: 'long', day: 'numeric', month: 'long' }) : `${fD(t.startDate, { day: 'numeric', month: 'short' })} – ${fD(t.endDate, { day: 'numeric', month: 'short' })}`}</Pill>
-        <Pill tone="s">{t.eligibilityLabel}</Pill>
-        <Pill tone="g">{t.courts.map((c) => c.name).join(' · ')}</Pill>
-        <Pill tone="b">
-          {t.dayStart}–{t.dayEnd} · matchs de {t.matchMinutes} min
-        </Pill>
-        {t.fee !== null ? <Pill tone="s">Inscription {DT(t.fee)}</Pill> : <Pill tone="g">Inscription gratuite</Pill>}
-        <Pill tone="s">{t.resultsPublic ? 'Résultats publics' : 'Résultats réservés aux joueurs concernés'}</Pill>
-        <Pill tone="b">{t.liveScoring ? 'Score en direct' : 'Résultat à la fin du match'}</Pill>
-        {t.referee?.name && <Pill tone="b">Arbitre : {t.referee.name}</Pill>}
+      <Link to="/tournois" className="text-sm font-medium text-mut hover:underline">
+        ‹ Tournois
+      </Link>
+      <PageHeader title={t.name} subtitle={summary} action={<Pill tone={STATUS[t.status].tone}>{STATUS[t.status].label}</Pill>} />
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
         {t.winnerName && <Pill tone="g">🏆 {t.winnerName}</Pill>}
-      </Pills>
+        <button type="button" aria-expanded={details} onClick={() => setDetails(!details)} className="inline-flex items-center gap-1 rounded-full bg-btn px-3 py-1.5 text-[13px] font-medium">
+          Détails <IconChevron size={14} open={details} />
+        </button>
+      </div>
+      {details && (
+        <Pills className="mt-2">
+          <Pill tone="s">{t.eligibilityLabel}</Pill>
+          <Pill tone="s">{t.kindLabel} · {t.format === 'KNOCKOUT' ? 'élimination directe' : 'championnat'}</Pill>
+          <Pill tone="b">Matchs de {t.matchMinutes} min · {t.restMinutes} min de repos</Pill>
+          {t.fee !== null ? <Pill tone="s">Inscription {DT(t.fee)}</Pill> : <Pill tone="g">Inscription gratuite</Pill>}
+          <Pill tone="s">{t.resultsPublic ? 'Résultats publics' : 'Résultats réservés aux joueurs concernés'}</Pill>
+          <Pill tone="b">{t.liveScoring ? 'Score en direct' : 'Résultat à la fin du match'}</Pill>
+          {t.referee?.name && <Pill tone="b">Arbitre : {t.referee.name}</Pill>}
+        </Pills>
+      )}
       {t.notes && <Note>{t.notes}</Note>}
       {manage && !t.drawPublished && t.status !== 'REGISTRATION' && t.status !== 'DRAFT' && t.status !== 'CANCELLED' && (
         <Note>
@@ -466,16 +589,13 @@ export function TournamentPage() {
       {tab === 'board' &&
         (t.matches.length ? (
           t.format === 'KNOCKOUT' ? (
-            <div className="mt-5 grid auto-cols-[minmax(220px,1fr)] grid-flow-col gap-4 overflow-x-auto pb-2">
-              {byRound.map((ms, r) => (
-                <div key={r} className="flex flex-col justify-around gap-3">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-mut">{ms[0]?.roundLabel ?? `Tour ${r + 1}`}</h3>
-                  {ms.map((m) => (
-                    <MatchBox key={m.id} m={m} all={t.matches} manage={manage} onResult={setResult} onReferee={setRefereeOf} />
-                  ))}
-                </div>
-              ))}
-            </div>
+            <Bracket
+              rounds={byRound.map((ms, r) => ({
+                label: ms[0]?.roundLabel ?? `Tour ${r + 1}`,
+                open: ms.some((m) => m.status === 'SCHEDULED' || m.status === 'LIVE'),
+                boxes: ms.map((m) => <MatchBox key={m.id} m={m} all={t.matches} manage={manage} onResult={setResult} onReferee={setRefereeOf} seeds={seeds} />),
+              }))}
+            />
           ) : (
             <>
               <Section title="Classement">
@@ -516,39 +636,15 @@ export function TournamentPage() {
           </div>
         ))}
 
-      {tab === 'schedule' && (
-        <Section title="Planning des matchs">
-          {scheduled.length ? (
-            <CardGrid list>
-              {scheduled.map((m) => (
-                <Card key={m.id}>
-                  <CardRow>
-                    <h3>
-                      {m.playerA.name.startsWith('À déterminer') ? (feederName(t.matches, m, 0) ?? m.playerA.name) : m.playerA.name} <span className="text-mut">contre</span>{' '}
-                      {m.playerB.name.startsWith('À déterminer') ? (feederName(t.matches, m, 1) ?? m.playerB.name) : m.playerB.name}
-                    </h3>
-                  </CardRow>
-                  <Pills>
-                    <Pill tone="b">
-                      {day(m.scheduledAt)} · {time(m.scheduledAt)}
-                    </Pill>
-                    <Pill tone="g">{m.court}</Pill>
-                    <Pill tone="s">{m.roundLabel}</Pill>
-                    {m.score && <Pill tone="g">{m.score}</Pill>}
-                    {m.referee?.name && <Pill tone="b">Arbitre : {m.referee.name}</Pill>}
-                    {m.resultHidden && m.status !== 'SCHEDULED' && <Pill tone="s">Résultat non public</Pill>}
-                  </Pills>
-                </Card>
-              ))}
-            </CardGrid>
-          ) : (
-            <>
-              <EmptyState>{t.drawHidden ? 'Horaires en préparation : ils seront publiés avec le tableau.' : 'Les horaires des matchs sont fixés au tirage au sort, dans les créneaux ci-dessous.'}</EmptyState>
-              <Slots t={t} />
-            </>
-          )}
-        </Section>
-      )}
+      {tab === 'schedule' &&
+        (scheduled.length ? (
+          <DayProgram t={t} matches={scheduled} />
+        ) : (
+          <Section title="Programme">
+            <EmptyState>{t.drawHidden ? 'Horaires en préparation : ils seront publiés avec le tableau.' : 'Les horaires des matchs sont fixés au tirage au sort, dans les créneaux ci-dessous.'}</EmptyState>
+            <Slots t={t} />
+          </Section>
+        ))}
 
       {tab === 'conflicts' && manage && (
         <Section title="Entraînements touchés par le tournoi">
