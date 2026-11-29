@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { KidSelect } from '../../components/KidSelect';
-import { Button } from '../../components/ui/Button';
 import { CardGrid, EmptyState } from '../../components/ui/Card';
 import { FilterSelect, Filters } from '../../components/ui/Field';
 import { InstallmentCard } from '../../components/ui/InstallmentCard';
@@ -10,7 +9,6 @@ import { QueryState } from '../../components/ui/Loading';
 import { Note } from '../../components/ui/Note';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Pill, Pills } from '../../components/ui/Pill';
-import { useToast } from '../../components/ui/Toast';
 import { api } from '../../lib/api';
 import { DT } from '../../lib/format';
 import type { Installment, SeasonLite } from '../../lib/types';
@@ -35,7 +33,6 @@ function ReceiptPills({ installment: i }: { installment: Installment }) {
 export function PaymentsPage() {
   const [view, setView] = useViewMode('mes-paiements');
   const { playerId } = useAuth();
-  const toast = useToast();
   const seasons = useQuery({ queryKey: ['seasons', 'list'], queryFn: () => api.get<SeasonLite[]>('/seasons') });
   const visible = (seasons.data ?? []).filter((s) => s.status !== 'DRAFT');
   const [seasonId, setSeasonId] = useState<string>();
@@ -80,18 +77,7 @@ export function PaymentsPage() {
                   key={i.id}
                   installment={i}
                   title={`Tranche ${i.number}/${i.count}`}
-                  action={
-                    i.remaining ? (
-                      <Button
-                        variant="primary"
-                        onClick={() => toast('Paiement en ligne : passerelle à choisir (Konnect, ClicToPay ou Paymee). Prévu au sprint 6.')}
-                      >
-                        Payer en ligne
-                      </Button>
-                    ) : (
-                      <ReceiptPills installment={i} />
-                    )
-                  }
+                  action={i.remaining ? <Pill tone="s">À régler au club</Pill> : <ReceiptPills installment={i} />}
                 />
               ))}
             </CardGrid>
@@ -102,10 +88,7 @@ export function PaymentsPage() {
           </div>
         )}
       </QueryState>
-      <Note>
-        Le paiement en espèces ou par chèque se fait au club : l’administrateur l’enregistre et vous remet le reçu numéroté.
-        Paiement en ligne au sprint 6 (passerelle à choisir : Konnect, ClicToPay ou Paymee).
-      </Note>
+      <Note>Le paiement se fait au club (espèces ou chèque) : l’administrateur l’enregistre et vous remet le reçu numéroté.</Note>
     </>
   );
 }

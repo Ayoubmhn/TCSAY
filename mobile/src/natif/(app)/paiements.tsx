@@ -50,10 +50,7 @@ export default function PaymentsScreen() {
           <EmptyState>Aucune cotisation pour cette saison.</EmptyState>
         )}
       </QueryState>
-      <Note>
-        Le paiement en espèces ou par chèque se fait au club : l’administrateur l’enregistre et vous remet le reçu numéroté. Paiement en ligne au sprint 6
-        (passerelle à choisir : Konnect, ClicToPay ou Paymee).
-      </Note>
+      <Note>Le paiement se fait au club (espèces ou chèque) : l’administrateur l’enregistre et vous remet le reçu numéroté.</Note>
     </Screen>
   );
 }

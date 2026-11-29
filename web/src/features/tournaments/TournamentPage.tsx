@@ -552,7 +552,7 @@ export function TournamentPage() {
                 )}
                 <CardText keep>
                   Critères : {t.eligibilityLabel}. La direction technique valide la demande ; vous êtes prévenu par notification.
-                  {t.fee !== null && ` Inscription payante : ${DT(t.fee)}, à régler au club (paiement en ligne bientôt).`}
+                  {t.fee !== null && ` Inscription payante : ${DT(t.fee)}, à régler au club.`}
                 </CardText>
               </Card>
             ) : (
