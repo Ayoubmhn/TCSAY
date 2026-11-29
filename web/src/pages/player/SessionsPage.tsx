@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useAuth, useMe } from '../../auth/AuthContext';
 import { KidSelect } from '../../components/KidSelect';
 import { ResolutionPill } from '../../components/SlotInfo';
+import { IconButton } from '../../components/ui/Button';
 import { Calendar } from '../../components/ui/Calendar';
 import { Card, CardGrid, CardRow, CardSubtitle, CardText, EmptyState } from '../../components/ui/Card';
 import { Filters } from '../../components/ui/Field';
@@ -11,7 +12,7 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { Pill, Pills } from '../../components/ui/Pill';
 import { Section } from '../../components/ui/Section';
 import { api } from '../../lib/api';
-import { DAY_NAMES, fD, todayIso } from '../../lib/format';
+import { addDays, DAY_NAMES, fD, todayIso, weekdayOf } from '../../lib/format';
 import type { PersonRef, PlayerSession, Slot } from '../../lib/types';
 import { Segmented } from '../../components/ui/Segmented';
 import { useViewMode, ViewToggle } from '../../components/ui/ViewToggle';
@@ -26,6 +27,105 @@ type Data = {
 const FAMILY_COLORS = ['#7f9cf5', '#f19ac0', '#5fbf7a', '#f0b35a', '#9a8cf0'];
 
 type Person = PersonRef & { self?: boolean; color: string; label: string };
+
+/** Séance annulée ou reportée : barrée dans la grille. */
+const isOff = (s: PlayerSession) => s.change?.kind === 'CANCELLED' || s.change?.kind === 'POSTPONED' || s.resolution === 'CANCELLED';
+
+/** Affichage « Semaine » (grille) ou « Calendrier » (mois + jour), mémorisé sur l'appareil. */
+function usePlanVue(): ['week' | 'cal', (v: 'week' | 'cal') => void] {
+  const key = 'tcsay-seances-plan';
+  const [vue, setVue] = useState<'week' | 'cal'>(() => {
+    try {
+      return localStorage.getItem(key) === 'cal' ? 'cal' : 'week';
+    } catch {
+      return 'week';
+    }
+  });
+  const set = (v: 'week' | 'cal') => {
+    setVue(v);
+    try {
+      localStorage.setItem(key, v);
+    } catch {
+      /* stockage indisponible : choix gardé pour la session */
+    }
+  };
+  return [vue, set];
+}
+
+const WD = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
+
+/**
+ * Grille de la semaine (lecture seule) : 7 colonnes Lun → Dim, les séances de chaque jour en blocs.
+ * Famille : une couleur par personne ; joueur seul : indigo. Même grille pour parent et joueur.
+ */
+function WeekGrid({ sessions, day, onDay, multi }: { sessions: (PlayerSession & { who?: Person })[]; day: string; onDay: (d: string) => void; multi?: boolean }) {
+  const start = addDays(day, -((weekdayOf(day) + 6) % 7));
+  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  const today = todayIso();
+  const byDay = (d: string) => sessions.filter((s) => s.date === d).sort((a, b) => a.startTime.localeCompare(b.startTime));
+
+  return (
+    <Card>
+      <CardRow>
+        <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+          <IconButton aria-label="Semaine précédente" onClick={() => onDay(addDays(day, -7))}>
+            ‹
+          </IconButton>
+          <h3 className="min-w-0 flex-1 truncate text-center capitalize">Semaine du {fD(days[0], { day: 'numeric', month: 'long' })}</h3>
+          <IconButton aria-label="Semaine suivante" onClick={() => onDay(addDays(day, 7))}>
+            ›
+          </IconButton>
+        </div>
+      </CardRow>
+      <div className="-mx-1 overflow-x-auto px-1 pb-1">
+        <div className="grid min-w-[760px] grid-cols-7 gap-2">
+          {days.map((d, i) => {
+            const list = byDay(d);
+            return (
+              <div key={d} className="min-w-0">
+                <button
+                  type="button"
+                  onClick={() => onDay(d)}
+                  aria-pressed={d === day}
+                  className={`mb-1.5 w-full rounded-[14px] py-1.5 text-center text-xs font-semibold ${
+                    d === day ? 'bg-sel text-white' : 'bg-day text-fg'
+                  } ${d === today && d !== day ? 'outline outline-[1.5px] -outline-offset-[1.5px] outline-fg' : ''}`}
+                >
+                  {WD[i]} {Number(d.slice(8))}
+                </button>
+                <div className="flex flex-col gap-1.5">
+                  {list.length ? (
+                    list.map((s) => (
+                      <div
+                        key={(s.who?.id ?? '') + s.slotId + s.date}
+                        className="rounded-[14px] border-[1.5px] border-s-4 border-line bg-card p-2 text-[12px]"
+                        style={{ borderInlineStartColor: s.who?.color ?? 'var(--pri)' }}
+                      >
+                        <div className={`font-semibold ${isOff(s) ? 'text-mut line-through' : ''}`}>
+                          {s.startTime}–{s.endTime}
+                        </div>
+                        {multi && s.who && (
+                          <div className="truncate font-medium" style={{ color: s.who.color }}>
+                            {s.who.label}
+                          </div>
+                        )}
+                        <div className="truncate text-mut">{s.groupName}</div>
+                        {s.court && <div className="truncate text-mut">{s.court.name}</div>}
+                        {isOff(s) ? <div className="text-mut">Annulée</div> : s.holiday ? <div className="truncate text-mut">{s.holiday}</div> : null}
+                      </div>
+                    ))
+                  ) : (
+                    <div className="py-2 text-center text-[11px] text-mut">—</div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </Card>
+  );
+}
 
 function SessionCard({ s, who }: { s: PlayerSession; who?: Person }) {
   const status = s.change?.kind === 'POSTPONED' ? (
@@ -78,6 +178,23 @@ function SessionCard({ s, who }: { s: PlayerSession; who?: Person }) {
   );
 }
 
+/** Bascule « Semaine / Calendrier » (alignée à droite, au-dessus du planning). */
+function PlanToggle({ vue, onChange }: { vue: 'week' | 'cal'; onChange: (v: 'week' | 'cal') => void }) {
+  return (
+    <div className="mt-2.5 flex justify-end">
+      <Segmented
+        label="Affichage du planning"
+        value={vue}
+        onChange={onChange}
+        options={[
+          { value: 'week', label: 'Semaine' },
+          { value: 'cal', label: 'Calendrier' },
+        ]}
+      />
+    </div>
+  );
+}
+
 type FamilySession = PlayerSession & { who: Person };
 
 /**
@@ -86,6 +203,7 @@ type FamilySession = PlayerSession & { who: Person };
  */
 function FamilySessions({ people, view }: { people: Person[]; view: 'list' | 'cards' }) {
   const [day, setDay] = useState(todayIso());
+  const [vue, setVue] = usePlanVue();
   const qs = useQueries({
     queries: people.map((p) => ({
       queryKey: ['sessions', 'player', p.id],
@@ -124,29 +242,36 @@ function FamilySessions({ people, view }: { people: Person[]; view: 'list' | 'ca
           {p.self ? 'Vos séances ne sont' : `Les séances de ${p.firstName} ne sont`} pas affichées : {String(qs[people.indexOf(p)].error?.message ?? 'accès fermé')}
         </p>
       ))}
-      <div className="mt-2.5 grid grid-cols-1 items-start gap-4 min-[1101px]:grid-cols-[minmax(0,1fr)_300px]">
-        <Calendar dots={new Set(all.map((s) => s.date))} dotColors={colors} value={day} onChange={setDay} />
-        <Card>
-          <CardSubtitle>{fD(day, { weekday: 'long', day: 'numeric', month: 'long' })}</CardSubtitle>
-          {daySessions.length ? (
-            daySessions.map((s) => (
-              <div key={key(s)} className="flex flex-col gap-2.5 border-s-4 ps-3" style={{ borderColor: s.who.color }}>
-                <h3>
-                  {s.who.label} · {s.groupName}
-                </h3>
-                <Pills>
-                  <Pill tone="b">
-                    {s.startTime} – {s.endTime}
-                  </Pill>
-                  {s.court && <Pill tone="g">{s.court.name}</Pill>}
-                </Pills>
-              </div>
-            ))
-          ) : (
-            <span className="text-mut">Pas de séance ce jour.</span>
-          )}
-        </Card>
-      </div>
+      <PlanToggle vue={vue} onChange={setVue} />
+      {vue === 'week' ? (
+        <div className="mt-2">
+          <WeekGrid sessions={all} day={day} onDay={setDay} multi />
+        </div>
+      ) : (
+        <div className="mt-2 grid grid-cols-1 items-start gap-4 min-[1101px]:grid-cols-[minmax(0,1fr)_300px]">
+          <Calendar dots={new Set(all.map((s) => s.date))} dotColors={colors} value={day} onChange={setDay} />
+          <Card>
+            <CardSubtitle>{fD(day, { weekday: 'long', day: 'numeric', month: 'long' })}</CardSubtitle>
+            {daySessions.length ? (
+              daySessions.map((s) => (
+                <div key={key(s)} className="flex flex-col gap-2.5 border-s-4 ps-3" style={{ borderColor: s.who.color }}>
+                  <h3>
+                    {s.who.label} · {s.groupName}
+                  </h3>
+                  <Pills>
+                    <Pill tone="b">
+                      {s.startTime} – {s.endTime}
+                    </Pill>
+                    {s.court && <Pill tone="g">{s.court.name}</Pill>}
+                  </Pills>
+                </div>
+              ))
+            ) : (
+              <span className="text-mut">Pas de séance ce jour.</span>
+            )}
+          </Card>
+        </div>
+      )}
       <Section title="À venir">
         {up.length ? (
           <CardGrid list={view === 'list'}>
@@ -213,6 +338,7 @@ export function SessionsPage() {
 /** Une seule personne (joueur, parent d'un seul enfant, ou personne choisie). */
 function OnePerson({ hideSelect }: { hideSelect?: boolean }) {
   const [view, setView] = useViewMode('mes-seances');
+  const [vue, setVue] = usePlanVue();
   const { playerId } = useAuth();
   const [day, setDay] = useState(todayIso());
   const q = useQuery({
@@ -242,27 +368,34 @@ function OnePerson({ hideSelect }: { hideSelect?: boolean }) {
           <EmptyState>Aucun groupe d’entraînement pour ce joueur.</EmptyState>
         ) : (
           <>
-            <div className="mt-2.5 grid grid-cols-1 items-start gap-4 min-[1101px]:grid-cols-[minmax(0,1fr)_300px]">
-              <Calendar dots={new Set(sessions.map((s) => s.date))} value={day} onChange={setDay} />
-              <Card>
-                <CardSubtitle>{fD(day, { weekday: 'long', day: 'numeric', month: 'long' })}</CardSubtitle>
-                {daySessions.length ? (
-                  daySessions.map((s) => (
-                    <div key={s.slotId} className="flex flex-col gap-2.5">
-                      <h3>{s.groupName}</h3>
-                      <Pills>
-                        <Pill tone="b">
-                          {s.startTime} – {s.endTime}
-                        </Pill>
-                        {s.court && <Pill tone="g">{s.court.name}</Pill>}
-                      </Pills>
-                    </div>
-                  ))
-                ) : (
-                  <span className="text-mut">Pas de séance ce jour.</span>
-                )}
-              </Card>
-            </div>
+            <PlanToggle vue={vue} onChange={setVue} />
+            {vue === 'week' ? (
+              <div className="mt-2">
+                <WeekGrid sessions={sessions} day={day} onDay={setDay} />
+              </div>
+            ) : (
+              <div className="mt-2 grid grid-cols-1 items-start gap-4 min-[1101px]:grid-cols-[minmax(0,1fr)_300px]">
+                <Calendar dots={new Set(sessions.map((s) => s.date))} value={day} onChange={setDay} />
+                <Card>
+                  <CardSubtitle>{fD(day, { weekday: 'long', day: 'numeric', month: 'long' })}</CardSubtitle>
+                  {daySessions.length ? (
+                    daySessions.map((s) => (
+                      <div key={s.slotId} className="flex flex-col gap-2.5">
+                        <h3>{s.groupName}</h3>
+                        <Pills>
+                          <Pill tone="b">
+                            {s.startTime} – {s.endTime}
+                          </Pill>
+                          {s.court && <Pill tone="g">{s.court.name}</Pill>}
+                        </Pills>
+                      </div>
+                    ))
+                  ) : (
+                    <span className="text-mut">Pas de séance ce jour.</span>
+                  )}
+                </Card>
+              </div>
+            )}
             <Section title="À venir">
               {up.length ? (
                 <CardGrid list={view === 'list'}>
