@@ -140,6 +140,7 @@ const ADMIN_MENU: MenuItem[] = [
     children: [
       { label: 'Matchs', path: '/matchs' },
       { label: 'Tournois', path: '/tournois' },
+      { label: 'Tournois fédéraux', path: '/admin/tournois-federaux', perm: ['tournaments.manage'] },
       { label: 'Joueurs extérieurs', path: '/admin/joueurs-exterieurs', perm: ['matches.manage', 'tournaments.manage'] },
     ],
   },

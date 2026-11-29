@@ -90,6 +90,8 @@ const BudgetPage = page(() => import('./features/budget/BudgetPage'), 'BudgetPag
 const ProjectPage = page(() => import('./features/budget/ProjectPage'), 'ProjectPage');
 const ReportPrintRoute = page(() => import('./features/reports/SeasonReportsPage'), 'ReportPrintRoute');
 const TournamentPage = page(() => import('./features/tournaments/TournamentPage'), 'TournamentPage');
+const FederalAdminPage = page(() => import('./features/federal/FederalPages'), 'FederalAdminPage');
+const FederalTournamentPage = page(() => import('./features/federal/FederalPages'), 'FederalTournamentPage');
 const FederationAccountsPage = page(() => import('./pages/admin/FederationAccountsPage'), 'FederationAccountsPage');
 const ReenrollmentPage = page(() => import('./pages/admin/ReenrollmentPage'), 'ReenrollmentPage');
 const ExpensesPage = page(() => import('./pages/admin/ExpensesPage'), 'ExpensesPage');
@@ -219,6 +221,8 @@ export function App() {
         <Route path="admin/reclamations" element={admin(['complaints.manage', 'payments.collect', 'reservations.manage', 'evaluations.manage', 'groups.manage', 'courts.manage'], <ComplaintsAdminPage />)} />
         <Route path="admin/reclamations/:id" element={admin(['complaints.manage', 'payments.collect', 'reservations.manage', 'evaluations.manage', 'groups.manage', 'courts.manage'], <ComplaintPage admin />)} />
         <Route path="tournois/:id" element={<TournamentPage />} />
+        <Route path="tournois-federaux/:id" element={<FederalTournamentPage />} />
+        <Route path="admin/tournois-federaux" element={admin(['tournaments.manage'], <FederalAdminPage />)} />
 
         {/* Entraîneur */}
         <Route path="coach/seances" element={<Protected roles={['COACH']}><CoachSessionsPage /></Protected>} />

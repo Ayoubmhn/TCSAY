@@ -22,6 +22,7 @@ import { ProgressController } from './attendance/progress.controller';
 import { EvaluationsController } from './evaluations/evaluations.controller';
 import { ExercisesController } from './exercises/exercises.controller';
 import { PaymentAccessController } from './access/payment-access.controller';
+import { FederalTournamentsController, FederalTournamentsService } from './federal/federal-tournaments';
 import { ExternalPlayersController, ExternalPlayersService } from './matches/external-players';
 import { MatchesController } from './matches/matches.controller';
 import { PublicResultsController } from './matches/public-results.controller';
@@ -151,6 +152,7 @@ import { WeatherService } from './weather/weather.service';
     PaymentAccessController,
     MatchesController,
     ExternalPlayersController,
+    FederalTournamentsController,
     PublicResultsController,
     EventsController,
     EmailsController,
@@ -178,6 +180,7 @@ import { WeatherService } from './weather/weather.service';
     LateInstallmentsService,
     TournamentsService,
     ExternalPlayersService,
+    FederalTournamentsService,
     PushService,
     ReceiptsService,
     PlayersImportService,

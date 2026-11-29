@@ -47,7 +47,7 @@ async function wipe() {
     'timetableDraft', 'budgetLine', 'seasonReportDraft', 'seasonReportFile', 'reservationBlock', 'courtClosure',
     'photoTag', 'albumPhoto', 'albumMember', 'album', 'complaintMessage', 'complaint', 'profilePhoto', 'eventResponse', 'eventMember', 'invitation', 'nativePushToken',
     'extractedRecord', 'scannedPage', 'historicalEntry', 'importBatch', 'payment', 'installment', 'membership', 'paymentTemplate', 'feeSchedule',
-    'availabilityException', 'availability', 'sessionChange', 'matchPoint', 'match', 'tournamentEntry', 'tournament', 'exerciseCompletion', 'exerciseAssignment', 'exercise', 'evaluation', 'sessionRating', 'sessionPlan', 'attendance', 'coachAbsence', 'reservation', 'groupMember', 'slotCoach', 'groupSlot', 'tempScheduleGroup', 'tempSchedule', 'trainingGroup',
+    'availabilityException', 'availability', 'sessionChange', 'matchPoint', 'match', 'tournamentEntry', 'tournament', 'federalTournamentEntry', 'federalTournament', 'externalPlayer', 'exerciseCompletion', 'exerciseAssignment', 'exercise', 'evaluation', 'sessionRating', 'sessionPlan', 'attendance', 'coachAbsence', 'reservation', 'groupMember', 'slotCoach', 'groupSlot', 'tempScheduleGroup', 'tempSchedule', 'trainingGroup',
     'enrollment', 'salary', 'parentLink', 'player', 'coach', 'emailLog', 'notification', 'notificationBroadcast', 'passwordReset', 'pushSubscription', 'expense', 'projectQuote', 'project', 'user', 'courtRate', 'court',
     'category', 'season', 'event', 'setting', 'rolePermission',
   ]) {
@@ -562,6 +562,21 @@ async function main() {
         coaches: { create: s0.coaches.map((c) => ({ coachId: c.coachId })) },
       },
     });
+  }
+
+  // Tournois fédéraux (DÉMO, fictifs) : un lu sur le calendrier à vérifier, un publié avec la demande de Yassine.
+  {
+    const day = (n) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + n));
+    const cats = await prisma.category.findMany({ where: { pairCode: { in: ['J9', 'J10', 'J11', 'J12'] } }, select: { id: true, pairCode: true, gender: true } });
+    const ids = (codes, gender) => cats.filter((c) => codes.includes(c.pairCode) && (!gender || c.gender === gender)).map((c) => c.id);
+    await prisma.federalTournament.create({
+      data: { source: 'SITE', sourceUrl: 'http://www.ftt.tn/calendrierNational.php', sourceKey: 'demo-regional-nord', name: 'Régional Nord Cap Bon (démo)', organizer: 'AS Marsa', startDate: day(12), endDate: day(13), categoryIds: ids(['J9', 'J10'], 'M'), gender: 'M', rawLabel: 'Régional Nord Cap Bon · Poussins · AS Marsa' },
+    });
+    const open = await prisma.federalTournament.create({
+      data: { source: 'SITE', sourceUrl: 'http://www.ftt.tn/calendrierNational.php', sourceKey: 'demo-open-sousse', name: 'Open jeunes de Sousse (démo)', organizer: 'TC Sousse', place: 'Sousse', startDate: day(19), endDate: day(26), categoryIds: ids(['J11', 'J12']), deadline: day(12), fee: 20, status: 'PUBLISHED', publishedAt: new Date(), rawLabel: 'Open jeunes de Sousse · Benjamins / Benjamines · TC Sousse' },
+    });
+    const yassine = await prisma.player.findFirst({ where: { firstName: 'Yassine', lastName: 'Ben Ali' }, select: { id: true } });
+    if (yassine) await prisma.federalTournamentEntry.create({ data: { tournamentId: open.id, playerId: yassine.id, coachOpinion: 'FAVORABLE', coachComment: 'Prêt, bon niveau en ce moment.' } });
   }
 
   // Démo en ligne partagée : pas de changement de mot de passe obligatoire (tous les testeurs utilisent les mêmes comptes).

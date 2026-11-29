@@ -659,7 +659,7 @@ export type Dashboard = {
   lateFamilies: number;
   late30: number;
   reservationsToday: number;
-  todo: { pendingAbsences: number; newComplaints: number; tournamentRequests: number; withoutMembership: number; reportsToPrepare: { seasonId: string; label: string } | null };
+  todo: { pendingAbsences: number; newComplaints: number; tournamentRequests: number; withoutMembership: number; reportsToPrepare: { seasonId: string; label: string } | null; federalToCheck?: number; federalChanged?: number; federalRequests?: number };
 };
 
 export type EmailLog = {

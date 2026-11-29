@@ -290,7 +290,7 @@ model Player {
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
-  user                   User?                   @relation(fields: [userId], references: [id])
+  user                   User?                    @relation(fields: [userId], references: [id])
   parentLinks            ParentLink[]
   enrollments            Enrollment[]
   reservations           Reservation[]
@@ -299,8 +299,8 @@ model Player {
   evaluations            Evaluation[]
   exerciseAssignments    ExerciseAssignment[]
   exerciseCompletions    ExerciseCompletion[]
-  matchesAsA             Match[]                 @relation("MatchPlayerA")
-  matchesAsB             Match[]                 @relation("MatchPlayerB")
+  matchesAsA             Match[]                  @relation("MatchPlayerA")
+  matchesAsB             Match[]                  @relation("MatchPlayerB")
   availability           Availability?
   availabilityExceptions AvailabilityException[]
   tournamentEntries      TournamentEntry[]
@@ -314,6 +314,7 @@ model Player {
   eventMembers           EventMember[]
   eventResponses         EventResponse[]
   historicalEntries      HistoricalEntry[]
+  federalEntries         FederalTournamentEntry[]
 
   @@unique([memberYear, memberSeq])
   @@index([lastName, firstName])
@@ -1925,4 +1926,73 @@ model BudgetLine {
   season Season @relation(fields: [seasonId], references: [id])
 
   @@unique([seasonId, kind, category])
+}
+
+/// Tournoi de la fédération (ou d'un autre club) : lu sur le calendrier national (ftt.tn), sur une affiche (IA) ou saisi.
+/// Vérifié puis publié par la direction technique ; les familles des joueurs concernés demandent à participer.
+model FederalTournament {
+  id          String    @id @default(uuid()) @db.Uuid
+  /// SITE (calendrier fédéral), POSTER (affiche lue par IA), MANUAL (saisi).
+  source      String    @default("MANUAL")
+  sourceUrl   String?
+  /// Empreinte du calendrier (dates + intitulé) : un tournoi déjà lu n'est jamais recréé.
+  sourceKey   String?   @unique
+  name        String
+  organizer   String?
+  place       String?
+  startDate   DateTime  @db.Date
+  endDate     DateTime  @db.Date
+  /// Catégories concernées (saison active) ; vide = à préciser.
+  categoryIds String[]  @db.Uuid
+  /// M, F ou null (garçons et filles).
+  gender      String?
+  deadline    DateTime? @db.Date
+  fee         Decimal?  @db.Decimal(10, 3)
+  notes       String?
+  /// Libellé lu tel quel sur le calendrier ou l'affiche (catégories, type).
+  rawLabel    String?
+  /// TO_CHECK (à vérifier), PUBLISHED, IGNORED, CANCELLED.
+  status      String    @default("TO_CHECK")
+  /// Changement relevé sur le calendrier fédéral après publication (« Modifié par la fédération »).
+  changedAt   DateTime?
+  changeNote  String?
+  createdById String?   @db.Uuid
+  publishedAt DateTime?
+  version     Int       @default(1)
+  archivedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  entries FederalTournamentEntry[]
+
+  @@index([startDate])
+  @@index([status])
+}
+
+/// Demande de participation d'un joueur du club à un tournoi fédéral : demande → avis de l'entraîneur → décision de la
+/// direction → inscription officielle par le club → convocation → résultat.
+model FederalTournamentEntry {
+  id             String    @id @default(uuid()) @db.Uuid
+  tournamentId   String    @db.Uuid
+  playerId       String    @db.Uuid
+  /// REQUESTED, ACCEPTED, REGISTERED, REFUSED, WITHDRAWN, DONE.
+  status         String    @default("REQUESTED")
+  requestedById  String?   @db.Uuid
+  /// Avis de l'entraîneur : FAVORABLE, RESERVED, UNFAVORABLE.
+  coachOpinion   String?
+  coachComment   String?
+  coachUserId    String?   @db.Uuid
+  decidedById    String?   @db.Uuid
+  decisionReason String?
+  registeredAt   DateTime?
+  feePaid        Boolean   @default(false)
+  convocation    String?
+  result         String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  tournament FederalTournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  player     Player            @relation(fields: [playerId], references: [id])
+
+  @@unique([tournamentId, playerId])
 }

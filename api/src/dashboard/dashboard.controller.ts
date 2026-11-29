@@ -93,7 +93,7 @@ export class DashboardController {
 
   /** Compteurs du tableau de bord : inscriptions du mois, montant attendu, réservations du jour et éléments à traiter. */
   private async extra(seasonId: string, today: string, monthStart: string) {
-    const [newThisMonth, due, reservationsToday, pendingAbsences, newComplaints, tournamentRequests, withoutMembership] = await Promise.all([
+    const [newThisMonth, due, reservationsToday, pendingAbsences, newComplaints, tournamentRequests, withoutMembership, federalToCheck, federalChanged, federalRequests] = await Promise.all([
       this.prisma.enrollment.count({ where: { seasonId, createdAt: { gte: localInstant(monthStart, 0) }, player: { archivedAt: null } } }),
       this.prisma.membership.aggregate({ where: { enrollment: { seasonId, player: { archivedAt: null } } }, _sum: { totalAmount: true } }),
       this.prisma.reservation.count({ where: { activeKey: { not: null }, startTime: { gte: localInstant(today, 0), lt: localInstant(addDaysIso(today, 1), 0) } } }),
@@ -101,6 +101,10 @@ export class DashboardController {
       this.prisma.complaint.count({ where: { status: 'NEW' } }),
       this.prisma.tournamentEntry.count({ where: { status: 'PENDING', tournament: { status: { notIn: ['CANCELLED', 'FINISHED'] } } } }),
       this.prisma.enrollment.count({ where: { seasonId, membership: null, player: { archivedAt: null } } }),
+      // Tournois fédéraux : lus sur le calendrier à vérifier, modifiés par la fédération, demandes des familles.
+      this.prisma.federalTournament.count({ where: { archivedAt: null, status: 'TO_CHECK', endDate: { gte: dayFromIso(today) } } }),
+      this.prisma.federalTournament.count({ where: { archivedAt: null, status: 'PUBLISHED', changedAt: { not: null } } }),
+      this.prisma.federalTournamentEntry.count({ where: { status: 'REQUESTED', tournament: { status: 'PUBLISHED', archivedAt: null } } }),
     ]);
     // Dernière saison clôturée dont les deux rapports (moral, financier) ne sont pas encore rédigés.
     const closed = await this.prisma.season.findFirst({
@@ -113,7 +117,7 @@ export class DashboardController {
       newThisMonth,
       due: num(due._sum.totalAmount ?? 0),
       reservationsToday,
-      todo: { pendingAbsences, newComplaints, tournamentRequests, withoutMembership, reportsToPrepare },
+      todo: { pendingAbsences, newComplaints, tournamentRequests, withoutMembership, reportsToPrepare, federalToCheck, federalChanged, federalRequests },
     };
   }
 }

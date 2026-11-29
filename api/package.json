@@ -36,6 +36,7 @@
     "test:push": "node test/web-push.check.cjs",
     "test:alerts": "node --test test/alerts.check.mjs",
     "test:weather": "node --test test/weather.check.mjs",
+    "test:federal": "node --test test/federal.check.mjs",
     "test:modules": "node --test test/modules.check.mjs",
     "test:e2e": "node --test --test-concurrency=1 \"test/e2e/*.e2e.mjs\"",
     "prisma:generate": "prisma generate",

@@ -8,6 +8,7 @@ import { Filters } from '../../components/ui/Field';
 import { QueryState } from '../../components/ui/Loading';
 import { Pill, Pills } from '../../components/ui/Pill';
 import { Section } from '../../components/ui/Section';
+import { FederalSection } from '../../features/federal/FederalPages';
 import { api } from '../../lib/api';
 import { DT, fD } from '../../lib/format';
 import type { Overview } from '../../lib/types';
@@ -164,6 +165,8 @@ export function HomePage() {
         </QueryState>
       )}
 
+      {/* Tournois de la fédération : joueurs concernés, demandes et suivi. */}
+      <FederalSection home />
       {upcoming.length > 0 && (
         <Section title="Tournois">
           <CardGrid>

@@ -15,6 +15,7 @@ import { Section } from '../../components/ui/Section';
 import { useViewMode, ViewToggle } from '../../components/ui/ViewToggle';
 import { api } from '../../lib/api';
 import { fD, pl } from '../../lib/format';
+import { FederalSection } from '../federal/FederalPages';
 import { TournamentForm } from './TournamentForm';
 import { STATUS, type History, type TournamentSummary } from './types';
 
@@ -130,6 +131,7 @@ export function TournamentsPage() {
           </div>
         }
       />
+      <FederalSection />
       <QueryState isPending={q.isPending} error={q.error} refetch={q.refetch}>
         {list.length ? (
           <CardGrid list={view === 'list'} className="mt-4">
