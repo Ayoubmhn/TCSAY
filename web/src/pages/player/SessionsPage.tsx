@@ -25,8 +25,9 @@ const FAMILY_COLORS = ['#7f9cf5', '#f19ac0', '#5fbf7a', '#f0b35a', '#9a8cf0'];
 
 type Person = PersonRef & { self?: boolean; color: string; label: string };
 
-/** Séance annulée ou reportée : barrée dans la grille. */
+/** Séance annulée ou reportée : barrée dans la grille, avec son libellé. */
 const isOff = (s: PlayerSession) => s.change?.kind === 'CANCELLED' || s.change?.kind === 'POSTPONED' || s.resolution === 'CANCELLED';
+const offLabel = (s: PlayerSession) => (s.change?.kind === 'POSTPONED' ? 'Reportée' : isOff(s) ? 'Annulée' : null);
 
 /** Affichage « Semaine » (grille) ou « Calendrier » (mois + jour), mémorisé sur l'appareil. */
 function usePlanVue(): ['week' | 'cal', (v: 'week' | 'cal') => void] {
@@ -68,7 +69,7 @@ function WeekGrid({ sessions, day, onDay, multi }: { sessions: (PlayerSession & 
           <IconButton aria-label="Semaine précédente" onClick={() => onDay(addDays(day, -7))}>
             ‹
           </IconButton>
-          <h3 className="min-w-0 flex-1 truncate text-center capitalize">Semaine du {fD(days[0], { day: 'numeric', month: 'long' })}</h3>
+          <h3 className="min-w-0 flex-1 truncate text-center">Semaine du {fD(days[0], { day: 'numeric', month: 'long' })}</h3>
           <IconButton aria-label="Semaine suivante" onClick={() => onDay(addDays(day, 7))}>
             ›
           </IconButton>
@@ -108,7 +109,7 @@ function WeekGrid({ sessions, day, onDay, multi }: { sessions: (PlayerSession & 
                         )}
                         <div className="truncate text-mut">{s.groupName}</div>
                         {s.court && <div className="truncate text-mut">{s.court.name}</div>}
-                        {isOff(s) ? <div className="text-mut">Annulée</div> : s.holiday ? <div className="truncate text-mut">{s.holiday}</div> : null}
+                        {offLabel(s) ? <div className="text-mut">{offLabel(s)}</div> : s.holiday ? <div className="truncate text-mut">{s.holiday}</div> : null}
                       </div>
                     ))
                   ) : (
