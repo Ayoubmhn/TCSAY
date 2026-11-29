@@ -1,14 +1,19 @@
-# Garde l'API du club éveillée en journée (hébergement Render gratuit : mise en veille après 15 min sans visite, puis
-# 30 à 60 s d'attente à la première ouverture). Un appel à /api/v1/health toutes les 10 minutes, de 7 h à 23 h (heure
-# de Tunis, UTC+1). La nuit, le serveur peut dormir : les heures gratuites de Render (750 h par mois pour tout le compte)
-# suffisent ainsi pour le club ; la démo n'est pas réveillée (elle dort entre deux visites).
-# GitHub ne lance les tâches planifiées que depuis la branche par défaut (main), parfois avec quelques minutes de
-# retard ; elles s'arrêtent après 60 jours sans activité sur le dépôt (Actions › réactiver).
+# Garde l'API du club éveillée pour supprimer la lenteur au réveil (Render gratuit : mise en veille après 15 min sans
+# visite, puis 30 à 60 s d'attente à la première ouverture). Un appel à /api/v1/health toutes les 10 minutes.
+# Plage : 5 h → 22 h UTC, soit 6 h → minuit (heure de Tunis, UTC+1) = toutes les heures d'usage réel du club.
+# La nuit (minuit → 6 h), le serveur dort : personne ne s'entraîne, et cela protège le quota gratuit de Render
+# (750 h par mois pour TOUT le compte). ~18 h/jour ≈ 545 h/mois : il reste de la marge pour la démo.
+#   → Pour un réveil permanent (jamais lent même la nuit) : remplacer la plage par « */10 * * * * »
+#     (≈ 730 h/mois) et s'assurer que la DÉMO reste endormie, sinon le quota de 750 h est dépassé.
+#   → Plus robuste que GitHub (parfois en retard) : un moniteur externe gratuit (UptimeRobot, toutes les 5 min)
+#     sur https://tcsay-club.onrender.com/api/v1/health.
+# GitHub ne lance les tâches planifiées que depuis la branche par défaut (main) ; elles s'arrêtent après 60 jours
+# sans activité sur le dépôt (Actions › réactiver).
 name: Garder l'API du club éveillée
 
 on:
   schedule:
-    - cron: '*/10 6-21 * * *'
+    - cron: '*/10 5-22 * * *'
   workflow_dispatch:
 
 jobs:
