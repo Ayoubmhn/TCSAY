@@ -306,7 +306,7 @@ function ImportCalendarModal({ onClose }: { onClose: () => void }) {
           Rien n’est montré aux familles : chaque tournoi lu arrive « à vérifier ». Un tournoi déjà connu n’est jamais recréé.
         </span>
         <button type="button" className="self-start text-sm font-medium text-pri hover:underline" onClick={() => now.mutate()} disabled={now.isPending}>
-          Lire maintenant le calendrier en ligne (si la lecture automatique est réglée)
+          Lire maintenant le site de la fédération
         </button>
       </div>
     </Modal>
@@ -353,6 +353,95 @@ function PosterButton({ onRead }: { onRead: (v: FormValue, doubts: { field: stri
   );
 }
 
+type AutoSettings = {
+  read: boolean;
+  url: string;
+  autoPublish: boolean;
+  notify: boolean;
+  lastRun: { at: string; ok: boolean; read: number; created: number; changed: number; published: number; error: string | null; auto: boolean } | null;
+};
+
+/** Interrupteur (case à cocher en bouton, accessible). */
+function Toggle({ on, onChange, label, sub }: { on: boolean; onChange: (v: boolean) => void; label: string; sub: string }) {
+  return (
+    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-[20px] border-[1.5px] border-line px-3.5 py-3">
+      <span>
+        <b className="font-semibold">{label}</b>
+        <span className="block text-[13px] text-mut">{sub}</span>
+      </span>
+      <input type="checkbox" role="switch" className="size-5 flex-none" checked={on} onChange={(e) => onChange(e.target.checked)} />
+    </label>
+  );
+}
+
+/**
+ * Lecture du site de la fédération : deux fois par jour (3 h et 15 h), publication automatique des tournois dont les
+ * catégories sont reconnues (les autres restent « à vérifier »), familles prévenues au choix ; dernière lecture et erreur.
+ */
+function AutoCard() {
+  const q = useQuery({ queryKey: ['federal', 'auto'], queryFn: () => api.get<AutoSettings>('/federal-tournaments/settings/auto') });
+  const [draft, setDraft] = useState<Omit<AutoSettings, 'lastRun'> | null>(null);
+  const [open, setOpen] = useState(false);
+  const cfg = draft ?? q.data;
+  const save = useAction(() => api.post('/federal-tournaments/settings/auto', { read: cfg!.read, url: cfg!.url, autoPublish: cfg!.autoPublish, notify: cfg!.notify }), {
+    invalidate: [['federal', 'auto']],
+    success: 'Réglages enregistrés.',
+    onSuccess: () => setDraft(null),
+  });
+  const now = useAction(() => api.post<{ read: number; created: number; changed: number; published: number }>('/federal-tournaments/import/now'), {
+    invalidate: [...KEYS, ['federal', 'auto']],
+    success: (r) => `Site lu : ${r.created}${pl(r.created, ' nouveau(x)')}, dont ${r.published}${pl(r.published, ' publié(s)')} ; ${r.changed}${pl(r.changed, ' modifié(s)')}.`,
+  });
+  if (!cfg) return null;
+  const set = (patch: Partial<AutoSettings>) => setDraft({ read: cfg.read, url: cfg.url, autoPublish: cfg.autoPublish, notify: cfg.notify, ...patch });
+  const last = q.data?.lastRun;
+  const when = (iso: string) => new Date(iso).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return (
+    <Card className="mt-3 gap-2">
+      <button type="button" className="flex items-center justify-between gap-2 text-start" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span>
+          <b className="font-semibold">Lecture automatique du site</b>
+          <span className="block text-[13px] text-mut">
+            {cfg.read ? `Allumée · 3 h et 15 h${cfg.autoPublish ? ' · publication automatique' : ' · à vérifier avant publication'}` : 'Éteinte : importez la page enregistrée'}
+          </span>
+        </span>
+        <Pill tone={cfg.read ? (last && !last.ok ? 'r' : 'g') : 's'}>{cfg.read ? (last && !last.ok ? 'Erreur' : 'Allumée') : 'Éteinte'}</Pill>
+      </button>
+      {last && (
+        <span className={`text-[13px] ${last.ok ? 'text-mut' : 'text-[#d33]'}`}>
+          Dernière lecture {when(last.at)} :{' '}
+          {last.ok ? `${last.read}${pl(last.read, ' ligne(s)')}, ${last.created}${pl(last.created, ' nouveau(x)')}, ${last.published}${pl(last.published, ' publié(s)')}, ${last.changed}${pl(last.changed, ' modifié(s)')}` : last.error}
+        </span>
+      )}
+      {open && (
+        <div className="mt-1 flex flex-col gap-2">
+          <Toggle on={cfg.read} onChange={(v) => set({ read: v })} label="Lire le site automatiquement" sub="Deux fois par jour (3 h et 15 h), une seule requête, en s’annonçant comme le club." />
+          <TextField label="Adresse du calendrier" value={cfg.url} maxLength={300} onChange={(e) => set({ url: e.target.value })} />
+          <Toggle
+            on={cfg.autoPublish}
+            onChange={(v) => set({ autoPublish: v })}
+            label="Publier automatiquement"
+            sub="Les tournois dont les catégories sont reconnues sont publiés tout de suite ; les autres restent « à vérifier »."
+          />
+          <Toggle on={cfg.notify} onChange={(v) => set({ notify: v })} label="Prévenir les familles concernées" sub="À chaque publication (automatique ou par vous)." />
+          <span className="text-[13px] text-mut">
+            Vérifiez que le site de la fédération autorise cette lecture. En cas d’erreur (site injoignable ou présentation changée), la direction est prévenue et rien
+            n’est publié.
+          </span>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" disabled={!draft || save.isPending} onClick={() => save.mutate()}>
+              Enregistrer
+            </Button>
+            <Button disabled={now.isPending || Boolean(draft)} onClick={() => now.mutate()}>
+              {now.isPending ? 'Lecture…' : 'Lire maintenant'}
+            </Button>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 const VIEWS = [
   ['verifier', 'À vérifier', 'TO_CHECK'],
   ['publies', 'Publiés', 'PUBLISHED'],
@@ -384,6 +473,7 @@ export function FederalAdminPage() {
         <PosterButton onRead={(v, doubts) => setForm({ v, doubts, source: 'POSTER' })} />
         <Button onClick={() => setForm({ v: emptyForm(), doubts: [], source: 'MANUAL' })}>+ Ajouter à la main</Button>
       </div>
+      <AutoCard />
       <div className="-me-4 mt-3 flex gap-1.5 overflow-x-auto pe-4 [scrollbar-width:none]" role="group" aria-label="Vue">
         {VIEWS.map(([k, l]) => (
           <button key={k} type="button" aria-pressed={view === k} className={chip(view === k)} onClick={() => setParams(k === 'verifier' ? {} : { vue: k })}>
@@ -406,8 +496,8 @@ export function FederalAdminPage() {
         </QueryState>
       </div>
       <Note>
-        Le calendrier se lit depuis la page enregistrée du site de la fédération (ou chaque nuit, si la lecture automatique est réglée sur le serveur). Rien n’est
-        montré aux familles avant votre vérification. L’affiche est lue par l’IA seulement si le président l’a activée ; l’IA propose, vous décidez.
+        Le calendrier se lit sur le site de la fédération (deux fois par jour si la lecture automatique est allumée) ou depuis la page enregistrée. Sans
+        publication automatique, rien n’est montré aux familles avant votre vérification. L’affiche est lue par l’IA seulement si le président l’a activée ; l’IA propose, vous décidez.
       </Note>
       {importing && <ImportCalendarModal onClose={() => setImporting(false)} />}
       {form && <FederalForm initial={form.v} doubts={form.doubts} source={form.source} onClose={() => setForm(null)} />}

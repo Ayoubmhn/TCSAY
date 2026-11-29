@@ -62,8 +62,22 @@ const ENTRY_LABEL: Record<(typeof ENTRY_STATUS)[number], string> = {
 };
 const OPINION_LABEL: Record<string, string> = { FAVORABLE: 'favorable', RESERVED: 'réservé', UNFAVORABLE: 'défavorable' };
 
-/** Lecture automatique du calendrier : une fois par nuit vers 3 h (heure de Tunis), si `FTT_CALENDAR_URL` est réglée. */
-const NIGHT_HOUR = 3;
+/** Lecture automatique du site : deux fois par jour (heures de Tunis), si elle est allumée dans l'application. */
+const READ_HOURS = [3, 15];
+const AUTO_KEY = 'federal.auto';
+const LAST_KEY = 'federal.lastRun';
+export const DEFAULT_CALENDAR_URL = 'http://www.ftt.tn/calendrierNational.php';
+
+/** Réglages de la lecture du site (direction technique) : lire, adresse, publier tout seul, prévenir les familles. */
+export type FederalAuto = { read: boolean; url: string; autoPublish: boolean; notify: boolean };
+export type FederalLastRun = { at: string; ok: boolean; read: number; created: number; changed: number; published: number; error: string | null; auto: boolean };
+
+class AutoDto {
+  @IsBoolean() read: boolean;
+  @IsString() @Matches(/^https?:\/\/[^\s]{4,290}$/, { message: 'Adresse du calendrier (http:// ou https://).' }) url: string;
+  @IsBoolean() autoPublish: boolean;
+  @IsBoolean() notify: boolean;
+}
 
 class SearchQuery {
   @IsOptional() @IsIn(STATUSES) status?: (typeof STATUSES)[number];
@@ -134,8 +148,7 @@ export class FederalTournamentsService implements OnModuleInit, OnModuleDestroy 
   ) {}
 
   onModuleInit() {
-    if (!process.env.FTT_CALENDAR_URL?.trim()) return;
-    this.timer = setInterval(() => void this.nightly(), 15 * 60_000);
+    this.timer = setInterval(() => void this.scheduled(), 15 * 60_000);
     this.timer.unref?.();
   }
 
@@ -143,27 +156,88 @@ export class FederalTournamentsService implements OnModuleInit, OnModuleDestroy 
     if (this.timer) clearInterval(this.timer);
   }
 
-  /** Une fois par nuit : lit le calendrier en ligne et propose les nouveaux tournois (rien n'est publié). */
-  private async nightly() {
-    const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Africa/Tunis' }));
-    const day = todayIso();
-    if (now.getHours() !== NIGHT_HOUR || this.lastRun === day) return;
-    this.lastRun = day;
+  private async readSetting<T>(key: string, fallback: T): Promise<T> {
+    const row = await this.prisma.setting.findUnique({ where: { key } });
     try {
-      const r = await this.fetchCalendar();
-      this.log.log(`Calendrier fédéral lu : ${r.created} nouveau(x), ${r.changed} modifié(s), ${r.read} ligne(s).`);
+      return row ? { ...fallback, ...(JSON.parse(row.value) as T) } : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  private writeSetting(key: string, value: unknown) {
+    const v = JSON.stringify(value);
+    return this.prisma.setting.upsert({ where: { key }, create: { key, value: v }, update: { value: v } });
+  }
+
+  /** Réglages : éteints par défaut ; `FTT_CALENDAR_URL` (serveur) allume la lecture avec cette adresse. */
+  async autoConfig(): Promise<FederalAuto> {
+    const env = process.env.FTT_CALENDAR_URL?.trim();
+    const cfg = await this.readSetting<FederalAuto>(AUTO_KEY, { read: Boolean(env), url: env || DEFAULT_CALENDAR_URL, autoPublish: false, notify: true });
+    return cfg;
+  }
+
+  async saveAutoConfig(actorId: string, next: FederalAuto) {
+    const before = await this.autoConfig();
+    await this.writeSetting(AUTO_KEY, next);
+    await this.audit.log(actorId, {
+      action: 'Lecture du calendrier fédéral réglée',
+      entity: 'FederalTournament',
+      target: next.url,
+      before: `lecture ${before.read ? 'oui' : 'non'} · publication auto ${before.autoPublish ? 'oui' : 'non'}`,
+      after: `lecture ${next.read ? 'oui' : 'non'} · publication auto ${next.autoPublish ? 'oui' : 'non'} · familles ${next.notify ? 'prévenues' : 'non prévenues'}`,
+    });
+    return { ...next, lastRun: await this.lastRunInfo() };
+  }
+
+  lastRunInfo() {
+    return this.readSetting<FederalLastRun | null>(LAST_KEY, null);
+  }
+
+  /** Deux fois par jour (3 h et 15 h) : lit le site si la lecture est allumée. */
+  private async scheduled() {
+    const cfg = await this.autoConfig();
+    if (!cfg.read) return;
+    const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Africa/Tunis' }));
+    const slot = `${todayIso()}-${now.getHours()}`;
+    if (!READ_HOURS.includes(now.getHours()) || this.lastRun === slot) return;
+    this.lastRun = slot;
+    try {
+      const r = await this.fetchCalendar(null, true);
+      this.log.log(`Calendrier fédéral lu : ${r.created} nouveau(x), ${r.published} publié(s), ${r.changed} modifié(s).`);
     } catch (e) {
       this.log.warn(`Calendrier fédéral illisible : ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
   /** Télécharge la page du calendrier (une requête, en s'annonçant comme le club) puis l'importe. */
-  async fetchCalendar(actorId?: string) {
-    const url = process.env.FTT_CALENDAR_URL?.trim();
-    if (!url) throw new BadRequestException('Lecture automatique non réglée (FTT_CALENDAR_URL).');
-    const res = await fetch(url, { headers: { 'user-agent': 'TCSAY-tennis-club/1.0 (calendrier, une lecture par jour)' }, signal: AbortSignal.timeout(30_000) });
-    if (!res.ok) throw new BadRequestException(`Calendrier injoignable (${res.status}).`);
-    return this.importHtml(await res.text(), url, actorId ?? null);
+  async fetchCalendar(actorId: string | null, auto = false) {
+    const cfg = await this.autoConfig();
+    const url = cfg.url;
+    try {
+      const res = await fetch(url, { headers: { 'user-agent': 'TCSAY-tennis-club/1.0 (calendrier, deux lectures par jour)' }, signal: AbortSignal.timeout(30_000) });
+      if (!res.ok) throw new BadRequestException(`Site de la fédération injoignable (${res.status}).`);
+      const r = await this.importHtml(await res.text(), url, actorId, { autoPublish: cfg.autoPublish, notify: cfg.notify });
+      if (!r.read) throw new BadRequestException('Aucun tournoi daté trouvé sur la page : le site a peut-être changé de présentation.');
+      await this.writeSetting(LAST_KEY, { at: new Date().toISOString(), ok: true, read: r.read, created: r.created, changed: r.changed, published: r.published, error: null, auto } satisfies FederalLastRun);
+      return r;
+    } catch (e) {
+      const error = e instanceof Error ? e.message.replace(/^fetch failed$/, 'site de la fédération injoignable') : String(e);
+      await this.writeSetting(LAST_KEY, { at: new Date().toISOString(), ok: false, read: 0, created: 0, changed: 0, published: 0, error, auto } satisfies FederalLastRun);
+      if (auto) await this.tournaments.notify(await this.tournaments.managers(), 'Calendrier fédéral illisible', `${error}. Importez la page enregistrée en attendant.`, '/admin/tournois-federaux');
+      throw e instanceof BadRequestException ? e : new BadRequestException(`Lecture impossible : ${error}.`);
+    }
+  }
+
+  /** Publie un tournoi et prévient (au choix) les familles des joueurs concernés ; renvoie le nombre de comptes prévenus. */
+  async publishTournament(t: { id: string; name: string; organizer: string | null; startDate: Date; deadline: Date | null; categoryIds: string[]; gender: string | null; publishedAt: Date | null }, notify: boolean) {
+    await this.prisma.federalTournament.update({ where: { id: t.id }, data: { status: 'PUBLISHED', publishedAt: t.publishedAt ?? new Date(), changedAt: null, changeNote: null, version: { increment: 1 } } });
+    if (!notify) return 0;
+    const players = await this.eligiblePlayers(t);
+    const users = await this.tournaments.familyOf(players.map((p) => p.id));
+    const limit = t.deadline ? ` · inscription avant le ${t.deadline.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })}` : '';
+    await this.tournaments.notify(users, `Tournoi fédéral : ${t.name}`, `${t.organizer ? `${t.organizer} · ` : ''}${t.startDate.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' })}${limit}. Demandez à participer dans Tournois.`, `/tournois-federaux/${t.id}`);
+    return users.length;
   }
 
   /** Catégories du club pour des mots du calendrier (« Benjamines » → Benjamines -11 et -12). */
@@ -179,16 +253,17 @@ export class FederalTournamentsService implements OnModuleInit, OnModuleDestroy 
    * Importe les lignes datées d'une page du calendrier : nouveaux tournois « à vérifier » ; déjà connus et publiés dont les
    * dates ont changé → « modifié par la fédération ». Les tournois passés depuis plus de 7 jours sont laissés de côté.
    */
-  async importHtml(html: string, url: string | null, actorId: string | null) {
+  async importHtml(html: string, url: string | null, actorId: string | null, opts: { autoPublish?: boolean; notify?: boolean } = {}) {
     const parsed = parseCalendar(html, url ?? undefined);
     const from = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
     let created = 0;
     let changed = 0;
     let same = 0;
+    let published = 0;
     for (const p of parsed.filter((x) => x.endDate >= from)) {
       const known = await this.prisma.federalTournament.findUnique({ where: { sourceKey: p.sourceKey } });
       if (!known) {
-        await this.prisma.federalTournament.create({
+        const t = await this.prisma.federalTournament.create({
           data: {
             source: 'SITE',
             sourceUrl: p.url ?? url,
@@ -204,6 +279,11 @@ export class FederalTournamentsService implements OnModuleInit, OnModuleDestroy 
           },
         });
         created++;
+        // Publication automatique (réglage de la direction) : seulement si les catégories ont été reconnues ; sinon « à vérifier ».
+        if (opts.autoPublish && t.categoryIds.length) {
+          await this.publishTournament(t, opts.notify !== false);
+          published++;
+        }
         continue;
       }
       const moved = isoDay(known.startDate) !== p.startDate || isoDay(known.endDate) !== p.endDate;
@@ -228,19 +308,20 @@ export class FederalTournamentsService implements OnModuleInit, OnModuleDestroy 
         action: 'Calendrier fédéral importé',
         entity: 'FederalTournament',
         target: url ?? 'Page enregistrée',
-        after: `${parsed.length}${pl(parsed.length, ' ligne(s) lue(s)')} · ${created}${pl(created, ' nouveau(x)')} · ${changed}${pl(changed, ' modifié(s)')}`,
+        after: `${parsed.length}${pl(parsed.length, ' ligne(s) lue(s)')} · ${created}${pl(created, ' nouveau(x)')} · ${published}${pl(published, ' publié(s)')} · ${changed}${pl(changed, ' modifié(s)')}`,
       });
     }
     // Direction technique prévenue des nouveautés (une notification par lecture).
     if (created || changed) {
+      const toCheck = created - published;
       await this.tournaments.notify(
         await this.tournaments.managers(),
-        `Calendrier fédéral : ${created ? `${created}${pl(created, ' nouveau(x) tournoi(s)')}` : ''}${created && changed ? ', ' : ''}${changed ? `${changed}${pl(changed, ' tournoi(s) modifié(s)')}` : ''}`,
-        'À vérifier avant de prévenir les familles.',
+        `Calendrier fédéral : ${[created ? `${created}${pl(created, ' nouveau(x) tournoi(s)')}` : '', published ? `${published}${pl(published, ' publié(s) automatiquement')}` : '', changed ? `${changed}${pl(changed, ' modifié(s)')}` : ''].filter(Boolean).join(', ')}`,
+        toCheck > 0 ? `${toCheck}${pl(toCheck, ' tournoi(s)')} à vérifier (catégories non reconnues).` : 'Voir la liste des tournois fédéraux.',
         '/admin/tournois-federaux',
       );
     }
-    return { read: parsed.length, created, changed, same };
+    return { read: parsed.length, created, changed, same, published };
   }
 
   /** Joueurs du club concernés (inscrits dans la saison active, catégorie et genre du tournoi). */
@@ -508,15 +589,7 @@ export class FederalTournamentsController {
     const t = await this.load(id);
     if (!t.categoryIds.length) throw new BadRequestException('Choisissez les catégories concernées avant de publier.');
     if (t.status === 'CANCELLED') throw new BadRequestException('Tournoi annulé.');
-    await this.prisma.federalTournament.update({ where: { id }, data: { status: 'PUBLISHED', publishedAt: t.publishedAt ?? new Date(), changedAt: null, changeNote: null, version: { increment: 1 } } });
-    let notified = 0;
-    if (dto.notify !== false) {
-      const players = await this.federal.eligiblePlayers(t);
-      const users = await this.tournaments.familyOf(players.map((p) => p.id));
-      notified = users.length;
-      const limit = t.deadline ? ` · inscription avant le ${t.deadline.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })}` : '';
-      await this.tournaments.notify(users, `Tournoi fédéral : ${t.name}`, `${t.organizer ? `${t.organizer} · ` : ''}${t.startDate.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' })}${limit}. Demandez à participer dans Tournois.`, `/tournois-federaux/${id}`);
-    }
+    const notified = await this.federal.publishTournament(t, dto.notify !== false);
     await this.audit.log(user.id, { action: 'Tournoi fédéral publié', entity: 'FederalTournament', entityId: id, target: t.name, after: `${notified}${pl(notified, ' compte(s) prévenu(s)')}` });
     return { ok: true, notified };
   }
@@ -574,16 +647,31 @@ export class FederalTournamentsController {
   @Post('import/html')
   @HttpCode(200)
   @Perm('tournaments.manage')
-  importHtml(@CurrentUser() user: AuthUser, @Body() dto: ImportHtmlDto) {
-    return this.federal.importHtml(dto.html, dto.url?.trim() || null, user.id);
+  async importHtml(@CurrentUser() user: AuthUser, @Body() dto: ImportHtmlDto) {
+    const cfg = await this.federal.autoConfig();
+    return this.federal.importHtml(dto.html, dto.url?.trim() || null, user.id, { autoPublish: cfg.autoPublish, notify: cfg.notify });
   }
 
-  /** Lecture immédiate du calendrier en ligne (si `FTT_CALENDAR_URL` est réglée). */
+  /** Lecture immédiate du site de la fédération (adresse des réglages), avec la publication automatique si elle est allumée. */
   @Post('import/now')
   @HttpCode(200)
   @Perm('tournaments.manage')
   importNow(@CurrentUser() user: AuthUser) {
     return this.federal.fetchCalendar(user.id);
+  }
+
+  /** Réglages de la lecture du site : lire deux fois par jour, adresse, publier tout seul, prévenir les familles ; dernière lecture. */
+  @Get('settings/auto')
+  @Perm('tournaments.manage')
+  async auto() {
+    return { ...(await this.federal.autoConfig()), lastRun: await this.federal.lastRunInfo() };
+  }
+
+  @Post('settings/auto')
+  @HttpCode(200)
+  @Perm('tournaments.manage')
+  saveAuto(@CurrentUser() user: AuthUser, @Body() dto: AutoDto) {
+    return this.federal.saveAutoConfig(user.id, { read: dto.read, url: dto.url.trim(), autoPublish: dto.autoPublish, notify: dto.notify });
   }
 
   /** Affiche (photo, capture) lue par IA : champs proposés, rien n'est enregistré ; la direction vérifie puis crée. */

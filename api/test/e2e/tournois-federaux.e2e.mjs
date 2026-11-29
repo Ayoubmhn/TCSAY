@@ -2,7 +2,8 @@
 // l'entraîneur, décision, inscription, convocation, résultat, changement de dates relevé, annulation).
 // Base de DÉMONSTRATION uniquement (voir paiement.e2e.mjs). Page de calendrier fictive, intitulés uniques à chaque passage.
 import assert from 'node:assert/strict';
-import { before, describe, test } from 'node:test';
+import { createServer } from 'node:http';
+import { after, before, describe, test } from 'node:test';
 import { as, ok, refused, uid } from './helpers.mjs';
 
 const H = { 'X-Espace': 'admin' };
@@ -118,5 +119,53 @@ describe('Tournois fédéraux', () => {
   test('tableau de bord : compteurs des tournois fédéraux', async () => {
     const d = ok(await admin('GET', '/dashboard', undefined, H));
     for (const k of ['federalToCheck', 'federalChanged', 'federalRequests']) assert.equal(typeof d.todo[k], 'number');
+  });
+
+  describe('lecture automatique du site et publication automatique', () => {
+    let site, port, initial;
+    const tag2 = uid();
+    const html = () => `<table><tr><td>${fr(day(60))}</td><td>${fr(day(61))}</td><td>Auto ${tag2}</td><td>Poussins</td><td>AS Marsa</td></tr>
+      <tr><td>${fr(day(62))}</td><td>${fr(day(62))}</td><td>Inconnu ${tag2}</td><td>Tableau principal</td><td>CT Monastir</td></tr></table>`;
+
+    before(async () => {
+      site = createServer((req, res) => (req.url === '/calendrier' ? (res.setHeader('content-type', 'text/html'), res.end(html())) : ((res.statusCode = 404), res.end('non'))));
+      await new Promise((r) => site.listen(0, r));
+      port = site.address().port;
+      initial = ok(await admin('GET', '/federal-tournaments/settings/auto', undefined, H));
+    });
+
+    after(async () => {
+      const { lastRun: _l, ...cfg } = initial;
+      await admin('POST', '/federal-tournaments/settings/auto', cfg, H);
+      site.close();
+    });
+
+    test('réglages : direction seulement, adresse vérifiée', async () => {
+      refused(await parent('GET', '/federal-tournaments/settings/auto'), 403);
+      refused(await coach('POST', '/federal-tournaments/settings/auto', { read: true, url: 'http://x.tn/c', autoPublish: true, notify: true }), 403);
+      refused(await admin('POST', '/federal-tournaments/settings/auto', { read: true, url: 'pas une adresse', autoPublish: true, notify: true }, H), 400);
+    });
+
+    test('« Lire maintenant » : catégories reconnues publiées tout de suite, les autres à vérifier', async () => {
+      ok(await admin('POST', '/federal-tournaments/settings/auto', { read: true, url: `http://localhost:${port}/calendrier`, autoPublish: true, notify: false }, H));
+      const r = ok(await admin('POST', '/federal-tournaments/import/now', {}, H));
+      assert.equal(r.created, 2);
+      assert.equal(r.published, 1, 'Poussins reconnus : publié ; « Tableau principal » : à vérifier');
+      const pub = ok(await admin('GET', '/federal-tournaments?status=PUBLISHED', undefined, H)).tournaments.find((t) => t.name === `Auto ${tag2}`);
+      const check = ok(await admin('GET', '/federal-tournaments?status=TO_CHECK', undefined, H)).tournaments.find((t) => t.name === `Inconnu ${tag2}`);
+      assert.ok(pub && check);
+      const last = ok(await admin('GET', '/federal-tournaments/settings/auto', undefined, H)).lastRun;
+      assert.equal(last.ok, true);
+      assert.equal(last.published, 1);
+      assert.equal(ok(await admin('POST', '/federal-tournaments/import/now', {}, H)).created, 0, 'deuxième lecture : rien de nouveau');
+    });
+
+    test('site injoignable ou page sans tournoi : erreur claire, gardée dans la dernière lecture', async () => {
+      ok(await admin('POST', '/federal-tournaments/settings/auto', { read: true, url: `http://localhost:${port}/absent`, autoPublish: true, notify: false }, H));
+      refused(await admin('POST', '/federal-tournaments/import/now', {}, H), 400);
+      const last = ok(await admin('GET', '/federal-tournaments/settings/auto', undefined, H)).lastRun;
+      assert.equal(last.ok, false);
+      assert.match(last.error, /404|injoignable/);
+    });
   });
 });
